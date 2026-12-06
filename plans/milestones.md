@@ -71,7 +71,9 @@ Slice 2 runs the preregistered held-out comparison ([docs/decisions/routing-comp
 M1's exit list is met with a fake provider: deterministic admission, fallback on every failure class, and the held-out comparison. The deep-world gap is closed by the best-first frontier (slices 3–4). - **Slice 5:** Jev runs as a real provider through its TypeScript SDK on OpenRouter (`providers/jev`). A tuning probe showed it had nothing to add on single-word anchors.
 - **Slice 6 (SMEV-019):** realistic gym anchors, including paraphrases, generic links and lures (RFC-0008 "Anchors"). Exhaustive results are unchanged. Mean recall over 1/4, 1/2 and 3/4 budgets on the tuning corpus is now best_first 60.9%, scent 55.1% and discovery 38.6%. Both holdouts above ran on the earlier anchors.
 
-One item is open: a preregistered Jev comparison on the realistic gym, using holdout nonce 3.
+- **Slice 7:** the engine sends each unmet facet's focus (contract `smesh-route-0.2`). A preregistered holdout on nonce 3 qualified Jev on the realistic gym: recall at half budget went from 63.1% to 78.1%, with 114 wins and 0 losses, every shape positive, safety held in all 600 runs, and $1.04 spent ([docs/results/jev-holdout.md](../docs/results/jev-holdout.md)).
+
+M1's exit list is met with a real provider. Holdout nonces 1–3 are spent.
 
 ## Exits
 
