@@ -97,6 +97,28 @@
     "supersedes_evidence_id": {
       "type": "string",
       "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+    },
+    "captured_until": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$",
+      "description": "Last archive capture time of the collapsed identical captures; captured_at is the first."
+    },
+    "also_seen_at": {
+      "type": "array",
+      "description": "Other URLs proven to serve this observation: identical artifact bytes or a redirect alias. They are never counted as further sources.",
+      "items": {
+        "type": "string",
+        "pattern": "^https?://",
+        "maxLength": 2048
+      },
+      "maxItems": 64,
+      "uniqueItems": true
     }
+  },
+  "dependentRequired": {
+    "captured_until": [
+      "captured_at"
+    ]
   }
 }

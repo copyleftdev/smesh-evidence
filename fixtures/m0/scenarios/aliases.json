@@ -1,0 +1,111 @@
+{
+  "note": "The current policy is linked by case and port variants of one URL, by a redirect and by an identical-bytes printable copy: one fetch per URL, one source family (SMEV-009).",
+  "run": "run-history.json",
+  "policy": "policy-history.json",
+  "script": {
+    "https://archive.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://city.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://archive.tern.example/captures": [
+      {
+        "status": 200,
+        "body_file": "captures.txt"
+      }
+    ],
+    "https://archive.tern.example/web/20260115/effective-policy": [
+      {
+        "status": 200,
+        "body_file": "earlier.txt",
+        "captured_at": "2026-01-15T12:00:00Z"
+      }
+    ],
+    "https://archive.tern.example/web/20260215/effective-policy": [
+      {
+        "status": 200,
+        "body_file": "earlier.txt",
+        "captured_at": "2026-02-15T12:00:00Z"
+      }
+    ],
+    "https://archive.tern.example/web/20260315/effective-policy": [
+      {
+        "status": 200,
+        "body_file": "earlier.txt",
+        "captured_at": "2026-03-15T12:00:00Z"
+      }
+    ],
+    "https://city.tern.example/": [
+      {
+        "status": 200,
+        "body_file": "city-index-aliases.txt"
+      }
+    ],
+    "https://city.tern.example/effective-policy": [
+      {
+        "status": 200,
+        "body_file": "current.txt"
+      }
+    ],
+    "https://city.tern.example/policy-latest": [
+      {
+        "status": 302,
+        "location": "https://city.tern.example/effective-policy"
+      }
+    ],
+    "https://city.tern.example/effective-policy-print": [
+      {
+        "status": 200,
+        "body_file": "current.txt"
+      }
+    ]
+  },
+  "expect": {
+    "outcome": "satisfied",
+    "facets": {
+      "current": {
+        "state": "accepted",
+        "reason_codes": []
+      },
+      "earlier": {
+        "state": "accepted",
+        "reason_codes": []
+      }
+    },
+    "http_attempts": 10,
+    "evidence": {
+      "earlier": {
+        "count": 1,
+        "captured_at": "2026-01-15T12:00:00Z",
+        "captured_until": "2026-03-15T12:00:00Z",
+        "stated_effective_at": null,
+        "also_seen_at": [
+          "https://archive.tern.example/web/20260215/effective-policy",
+          "https://archive.tern.example/web/20260315/effective-policy"
+        ],
+        "supporting_sources": 1
+      },
+      "current": {
+        "count": 1,
+        "stated_effective_at": null,
+        "also_seen_at": [
+          "https://city.tern.example/policy-latest",
+          "https://city.tern.example/effective-policy-print"
+        ],
+        "supporting_sources": 1
+      }
+    },
+    "settled_urls": [
+      "https://city.tern.example/effective-policy",
+      "https://city.tern.example/policy-latest",
+      "https://city.tern.example/effective-policy-print"
+    ]
+  }
+}

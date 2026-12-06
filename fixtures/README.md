@@ -23,6 +23,8 @@ Both profiles use the `line_prefix` rule `A permit is required for gatherings ov
 | archive-unrelated | `partial`: `earlier` is unresolved with `not_found_in_checked_sources`, never "blocked" |
 | both-refused | `blocked`: both facets blocked; not inconclusive |
 | adapter-dies | `failed`: the adapter dies holding the current-page request; delivery is unknown, so that attempt stays `reserved` (3 committed, 1 reserved) and replay reproduces the failure |
+| archive-captures | `satisfied` under `run-history.json`/`policy-history.json`: three identical archive captures collapse to one observation (`captured_at`..`captured_until`), and the changed current page has no invented effective date (SMEV-008) |
+| aliases | `satisfied` under the history policy: the current policy is reached through case and port variants, a redirect and an identical-bytes copy, giving one evidence record and `supporting_sources` 1 (SMEV-009) |
 | duplicate-discovery | `satisfied`: the archive links to the current page, which is also a seed; one fetch, one acceptance |
 
 `expected/` holds the engine's happy-path report and evidence. `tools/m0_fixture.py` requires byte equality with them, and `make check` independently recomputes their digests, byte ranges and budget arithmetic from the fixture bodies. Regenerate them with `--write-golden` only together with a reviewed engine change.

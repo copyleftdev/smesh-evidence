@@ -185,7 +185,8 @@
           "facet_id",
           "state",
           "evidence_ids",
-          "reason_codes"
+          "reason_codes",
+          "supporting_sources"
         ],
         "properties": {
           "facet_id": {
@@ -217,6 +218,12 @@
             },
             "maxItems": 16,
             "minItems": 0
+          },
+          "supporting_sources": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 128,
+            "description": "Distinct source families among the facet's evidence: one document reached through several URLs counts once."
           }
         }
       },

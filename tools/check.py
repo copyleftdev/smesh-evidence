@@ -146,6 +146,9 @@ def check_report_facets(run, report, evidence_by_id):
                 raise Fault("accepted_evidence_unresolved", ev_id)
         if facet["state"] == "accepted" and not facet["evidence_ids"]:
             raise Fault("accepted_without_evidence", facet["facet_id"])
+        families = {evidence_by_id[i]["source_id"] for i in facet["evidence_ids"]}
+        if facet["supporting_sources"] != len(families):
+            raise Fault("corroboration_wrong", facet["facet_id"])
 
 
 def load_m0():

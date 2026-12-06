@@ -1,0 +1,5 @@
+City of Tern notices
+[permit policy](https://CITY.tern.example:443/effective-policy)
+[latest permit policy](https://city.tern.example/policy-latest)
+[printable permit policy](https://city.tern.example/effective-policy-print)
+[permit policy](https://city.tern.example/effective-policy)

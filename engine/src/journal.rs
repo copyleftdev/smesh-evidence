@@ -153,6 +153,11 @@ pub fn replay_fetcher(
                 .unwrap_or(&Value::Null)
                 .as_i64()
                 .ok_or_else(|| Error::new("journal_invalid", "declared"))?,
+            captured_at: detail
+                .get("captured_at")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
         };
         let url = detail
             .get("url")

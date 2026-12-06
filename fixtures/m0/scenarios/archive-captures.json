@@ -1,0 +1,99 @@
+{
+  "note": "Three identical archive captures collapse to one observation with its capture interval; the changed current page is a first observation with no effective date (SMEV-008).",
+  "run": "run-history.json",
+  "policy": "policy-history.json",
+  "script": {
+    "https://archive.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://city.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://archive.tern.example/captures": [
+      {
+        "status": 200,
+        "body_file": "captures.txt"
+      }
+    ],
+    "https://archive.tern.example/web/20260115/effective-policy": [
+      {
+        "status": 200,
+        "body_file": "earlier.txt",
+        "captured_at": "2026-01-15T12:00:00Z"
+      }
+    ],
+    "https://archive.tern.example/web/20260215/effective-policy": [
+      {
+        "status": 200,
+        "body_file": "earlier.txt",
+        "captured_at": "2026-02-15T12:00:00Z"
+      }
+    ],
+    "https://archive.tern.example/web/20260315/effective-policy": [
+      {
+        "status": 200,
+        "body_file": "earlier.txt",
+        "captured_at": "2026-03-15T12:00:00Z"
+      }
+    ],
+    "https://city.tern.example/": [
+      {
+        "status": 200,
+        "body_file": "city-index.txt"
+      }
+    ],
+    "https://city.tern.example/effective-policy": [
+      {
+        "status": 200,
+        "body_file": "current.txt"
+      }
+    ]
+  },
+  "expect": {
+    "outcome": "satisfied",
+    "facets": {
+      "current": {
+        "state": "accepted",
+        "reason_codes": []
+      },
+      "earlier": {
+        "state": "accepted",
+        "reason_codes": []
+      }
+    },
+    "http_attempts": 8,
+    "evidence": {
+      "earlier": {
+        "count": 1,
+        "captured_at": "2026-01-15T12:00:00Z",
+        "captured_until": "2026-03-15T12:00:00Z",
+        "stated_effective_at": null,
+        "also_seen_at": [
+          "https://archive.tern.example/web/20260215/effective-policy",
+          "https://archive.tern.example/web/20260315/effective-policy"
+        ],
+        "supporting_sources": 1
+      },
+      "current": {
+        "count": 1,
+        "observed_at": "2026-12-06T03:00:00Z",
+        "captured_at": null,
+        "stated_effective_at": null,
+        "also_seen_at": null,
+        "supporting_sources": 1
+      }
+    },
+    "settled_urls": [
+      "https://archive.tern.example/web/20260115/effective-policy",
+      "https://archive.tern.example/web/20260215/effective-policy",
+      "https://archive.tern.example/web/20260315/effective-policy",
+      "https://city.tern.example/effective-policy"
+    ]
+  }
+}

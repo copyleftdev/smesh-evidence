@@ -37,7 +37,10 @@ pub fn parse(raw: &str) -> Result<Url> {
     if path.contains(['?', '#', '@', ' ']) {
         return fail("url_invalid", raw);
     }
-    let origin = format!("{scheme}://{}", host.to_ascii_lowercase());
+    let host = host.to_ascii_lowercase();
+    let default_port = if scheme == "https" { ":443" } else { ":80" };
+    let host = host.strip_suffix(default_port).unwrap_or(&host);
+    let origin = format!("{scheme}://{host}");
     Ok(Url {
         origin,
         path: path.to_owned(),
@@ -60,6 +63,16 @@ mod tests {
         assert_eq!(url.origin, "https://city.tern.example");
         assert_eq!(url.path, "/a/b");
         assert_eq!(parse("https://x.example").unwrap().path, "/");
+        let port = parse("https://CITY.tern.example:443/effective-policy").unwrap();
+        assert_eq!(port.render(), "https://city.tern.example/effective-policy");
+        assert_eq!(
+            parse("http://x.example:80/").unwrap().origin,
+            "http://x.example"
+        );
+        assert_eq!(
+            parse("https://x.example:8443/").unwrap().origin,
+            "https://x.example:8443"
+        );
     }
 
     #[test]

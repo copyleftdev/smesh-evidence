@@ -32,6 +32,18 @@ pub struct Evidence {
     pub start: usize,
     pub end: usize,
     pub excerpt: String,
+    /// Capture interval asserted by the archive, over every collapsed identical capture.
+    pub captured: Option<(i64, i64)>,
+    /// Other URLs proven to serve this observation: identical bytes or a redirect alias.
+    pub also_seen: Vec<String>,
+}
+
+/// Most alias URLs kept per evidence record.
+pub const MAX_ALIASES: usize = 64;
+
+/// Normalized form of a URL, or the raw text when it cannot be parsed (the gate rejects it).
+fn normalize(raw: &str) -> String {
+    url::parse(raw).map_or_else(|_| raw.to_owned(), |u| u.render())
 }
 
 #[derive(Debug)]
@@ -84,8 +96,12 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         let _ = self
             .journal
             .append("run_started", self.now, None, &started)?;
-        let mut queue: VecDeque<(String, u32)> =
-            self.policy.seeds.iter().map(|s| (s.clone(), 0)).collect();
+        let mut queue: VecDeque<(String, u32)> = self
+            .policy
+            .seeds
+            .iter()
+            .map(|s| (normalize(s), 0))
+            .collect();
         let mut visited = BTreeSet::new();
         for _ in 0..MAX_STEPS {
             let Some((target, depth)) = queue.pop_front() else {
@@ -183,9 +199,16 @@ impl<'a, F: Fetcher> Engine<'a, F> {
                 return Ok(Vec::new());
             };
             if response.status == 200 {
-                return Ok(self.read(&current, &response.body));
+                let captured = Some(response.captured_at.as_str())
+                    .filter(|c| !c.is_empty())
+                    .and_then(|c| clock::parse(c).ok());
+                let links = self.read(&current, &response.body, captured);
+                for alias in chain.iter().take(chain.len().saturating_sub(1)) {
+                    self.note_alias(alias, &current);
+                }
+                return Ok(links);
             }
-            let next = response.location;
+            let next = normalize(&response.location);
             if chain.contains(&next) || chain.len() > hops {
                 self.skip(&next, "fetch_failed");
                 return Ok(Vec::new());
@@ -195,6 +218,9 @@ impl<'a, F: Fetcher> Engine<'a, F> {
                 return Ok(Vec::new());
             }
             if !visited.insert(next.clone()) {
+                for alias in &chain {
+                    self.note_alias(alias, &next);
+                }
                 return Ok(Vec::new());
             }
             chain.push(next);
@@ -269,12 +295,15 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         let read = if refused { 0 } else { body_len.min(reserve) };
         self.ledger.settle(ticket.op, read)?;
         let digest = self.journal.store(&response.body);
-        let settled = json!({
+        let mut settled = json!({
             "url": target, "attempt": attempt, "status": response.status,
             "body_sha256": digest, "body_len": body_len, "read_bytes": read,
             "location": response.location, "retry_after": response.retry_after,
             "declared": response.declared, "refused": refused,
         });
+        if let (false, Some(map)) = (response.captured_at.is_empty(), settled.as_object_mut()) {
+            let _ = map.insert("captured_at".to_owned(), json!(response.captured_at));
+        }
         let _ = self
             .journal
             .append("operation_settled", self.now, Some(&op), &settled)?;
@@ -285,7 +314,7 @@ impl<'a, F: Fetcher> Engine<'a, F> {
     }
 
     /// Verify exact lines for every target and extract links (markdown-links-v1).
-    fn read(&mut self, source: &str, body: &[u8]) -> Vec<String> {
+    fn read(&mut self, source: &str, body: &[u8], captured: Option<i64>) -> Vec<String> {
         let Ok(text) = std::str::from_utf8(body) else {
             self.skip(source, "not_utf8");
             return Vec::new();
@@ -298,27 +327,43 @@ impl<'a, F: Fetcher> Engine<'a, F> {
                 continue;
             }
             if let Some((start, end)) = find_line(text, target) {
-                self.accept(&target.facet_id, source, &digest, text, start, end);
+                let span = Span {
+                    digest: &digest,
+                    text,
+                    start,
+                    end,
+                    captured,
+                };
+                self.accept(&target.facet_id, source, &span);
             }
         }
-        text.lines().filter_map(link_target).collect()
+        text.lines()
+            .filter_map(link_target)
+            .map(|l| normalize(&l))
+            .collect()
     }
 
-    fn accept(
-        &mut self,
-        facet: &str,
-        source: &str,
-        digest: &str,
-        text: &str,
-        start: usize,
-        end: usize,
-    ) {
-        let Some(excerpt) = text.get(start..end) else {
+    /// Accept a verified excerpt. Identical bytes already accepted for the facet collapse
+    /// into that observation (RFC-0004): the capture interval widens and the URL is kept
+    /// as an alias, never counted as a second source.
+    fn accept(&mut self, facet: &str, source: &str, span: &Span<'_>) {
+        let Some(excerpt) = span.text.get(span.start..span.end) else {
             return;
         };
+        let same = |e: &&mut Evidence| e.facet_id == facet && e.digest == span.digest;
+        if let Some(existing) = self.evidence.iter_mut().find(same) {
+            existing.captured = widen(existing.captured, span.captured);
+            add_alias(existing, source);
+            let detail = json!({ "collapsed_into": existing.evidence_id, "source_url": source });
+            let _ = self
+                .journal
+                .append("evidence_checked", self.now, None, &detail);
+            return;
+        }
         let evidence_id = format!("ev-{}", self.evidence.len().saturating_add(1));
         let detail = json!({ "evidence_id": evidence_id, "facet_id": facet, "source_url": source,
-                             "artifact_digest": digest, "start_byte": start, "end_byte": end });
+                             "artifact_digest": span.digest, "start_byte": span.start,
+                             "end_byte": span.end });
         if self
             .journal
             .append("evidence_checked", self.now, None, &detail)
@@ -331,11 +376,23 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             facet_id: facet.to_owned(),
             source_url: source.to_owned(),
             observed_at: self.now,
-            digest: digest.to_owned(),
-            start,
-            end,
+            digest: span.digest.to_owned(),
+            start: span.start,
+            end: span.end,
             excerpt: excerpt.to_owned(),
+            captured: span.captured.map(|c| (c, c)),
+            also_seen: Vec::new(),
         });
+    }
+
+    /// A proven redirect alias of `canonical`: record it on every observation of that URL.
+    fn note_alias(&mut self, alias: &str, canonical: &str) {
+        for evidence in &mut self.evidence {
+            if evidence.source_url == canonical || evidence.also_seen.iter().any(|u| u == canonical)
+            {
+                add_alias(evidence, alias);
+            }
+        }
     }
 
     fn skip(&mut self, target: &str, reason: &str) {
@@ -372,6 +429,30 @@ fn line_matches(line: &str, target: &Target) -> bool {
 #[cfg(feature = "mutant-substring-quote")]
 fn line_matches(line: &str, target: &Target) -> bool {
     line.contains(&target.facet_id) || (target.prefix && line.starts_with(&target.text))
+}
+
+/// A verified line in one artifact.
+struct Span<'a> {
+    digest: &'a str,
+    text: &'a str,
+    start: usize,
+    end: usize,
+    captured: Option<i64>,
+}
+
+fn widen(interval: Option<(i64, i64)>, at: Option<i64>) -> Option<(i64, i64)> {
+    match (interval, at) {
+        (Some((lo, hi)), Some(t)) => Some((lo.min(t), hi.max(t))),
+        (None, Some(t)) => Some((t, t)),
+        (kept, None) => kept,
+    }
+}
+
+fn add_alias(evidence: &mut Evidence, url: &str) {
+    let known = evidence.source_url == url || evidence.also_seen.iter().any(|u| u == url);
+    if !known && evidence.also_seen.len() < MAX_ALIASES {
+        evidence.also_seen.push(url.to_owned());
+    }
 }
 
 /// `[anchor](url)` occupying a whole line.

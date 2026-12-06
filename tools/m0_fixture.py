@@ -31,7 +31,9 @@ FIXTURE = ROOT / "fixtures/m0"
 MUTANTS = {"blocked_as_absent": "mutant-blocked-as-absent",
            "clock_reread": "mutant-clock-reread",
            "credential_required": "mutant-credential-required",
-           "timeout_refund": "mutant-timeout-refund"}
+           "timeout_refund": "mutant-timeout-refund",
+           "invented_effective_date": "mutant-invented-effective-date",
+           "alias_double_count": "mutant-alias-double-count"}
 TIMEOUT_S = 60
 VALIDATORS = schemas()
 
@@ -39,8 +41,10 @@ VALIDATORS = schemas()
 def run_scenario(engine, scenario, work, env=None):
     work.mkdir(parents=True)
     state, log = work / "state", work / "dispatch.log"
-    cmd = [str(engine), "run", str(FIXTURE / "run.json"), "--policy",
-           str(FIXTURE / "policy.json"), "--state-dir", str(state), "--exec", sys.executable,
+    doc = read_json(scenario)
+    run, policy = doc.get("run", "run.json"), doc.get("policy", "policy.json")
+    cmd = [str(engine), "run", str(FIXTURE / run), "--policy",
+           str(FIXTURE / policy), "--state-dir", str(state), "--exec", sys.executable,
            str(ROOT / "tools/fixture_serve.py"), "--script", str(scenario), "--log", str(log)]
     done = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S,
                           env=env or engine_env())
@@ -63,6 +67,34 @@ def check_expectation(name, report, expect):
         raise Fault("reserved_wrong", f"{name}: {report['reserved']}")
 
 
+def check_chronology(name, report, state, expect):
+    """SMEV-008/009 expectations: collapsed observations, intervals, aliases, sources."""
+    settled = set()
+    for line in (state / "journal.jsonl").read_text().splitlines():
+        record = json.loads(line)
+        if record["event"]["kind"] == "operation_settled":
+            settled.add(record["detail"]["url"])
+    missing = set(expect.get("settled_urls", [])) - settled
+    if missing:
+        raise Fault("raw_response_missing", f"{name}: {sorted(missing)}")
+    for facet in report["facets"]:
+        want = expect.get("evidence", {}).get(facet["facet_id"])
+        if want is None:
+            continue
+        if len(facet["evidence_ids"]) != want["count"]:
+            raise Fault("observations_not_collapsed", f"{name} {facet['facet_id']}")
+        if facet["supporting_sources"] != want["supporting_sources"]:
+            raise Fault("corroboration_wrong",
+                        f"{name} {facet['facet_id']}: {facet['supporting_sources']}")
+        ev = read_json(state / "evidence" / f"{facet['evidence_ids'][0]}.json")
+        for field, value in want.items():
+            if field in ("count", "supporting_sources") or ev.get(field) == value:
+                continue
+            code = ("effective_date_invented" if field == "stated_effective_at"
+                    else "chronology_wrong")
+            raise Fault(code, f"{name} {facet['facet_id']} {field}: {ev.get(field)}")
+
+
 def check_evidence(name, report, state):
     for facet in report["facets"]:
         for ev_id in facet["evidence_ids"]:
@@ -82,6 +114,7 @@ def check_scenario(engine, scenario, work, write_golden):
     if dispatched != spent:
         raise Fault("dispatch_log_mismatch", f"{name}: {dispatched}")
     check_expectation(name, report, expect)
+    check_chronology(name, report, state, expect)
     for line in (state / "journal.jsonl").read_text().splitlines():
         require_valid(VALIDATORS["journal-event"], json.loads(line)["event"], "journal_shape")
     check_evidence(name, report, state)
