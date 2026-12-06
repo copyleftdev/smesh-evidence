@@ -1,7 +1,12 @@
 PYTHON ?= python3
 export CARGO_TARGET_DIR := $(CURDIR)/engine/target
 
-.PHONY: check
+.PHONY: check compare-tuning
+
+# Development only. The holdout is run once per preregistration, by hand.
+compare-tuning:
+	$(PYTHON) tools/route_compare.py --split tuning --worlds 40
+
 check:
 	$(PYTHON) tools/check.py
 	$(PYTHON) tools/gym_check.py
