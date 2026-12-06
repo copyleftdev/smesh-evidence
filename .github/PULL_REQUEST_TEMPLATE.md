@@ -1,7 +1,7 @@
 
 ## Issue and scope
 
-Replace this paragraph with Closes #N or Refs #N on its own line. Describe the behaviour and name the SPORE requirement or RFC it touches.
+Replace this paragraph with Closes #N or Refs #N on its own line. Describe the behaviour and name the SMEV requirement or RFC it touches.
 
 ## Local evidence
 

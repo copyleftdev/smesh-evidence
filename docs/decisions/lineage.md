@@ -1,8 +1,8 @@
-# Lineage: from SMESH Crawler to Sporeline
+# Lineage: from SMESH Crawler to SMESH Evidence
 
 Status: proposed 2026-12-05.
 
-SMESH Crawler answers "which pages matter for this goal" and returns relevant pages plus verified excerpts. Sporeline answers "which required proof is still missing" and returns a sealed, replayable account per facet. Its unit of work is the facet, not the page.
+SMESH Crawler answers "which pages matter for this goal" and returns relevant pages plus verified excerpts. SMESH Evidence answers "which required proof is still missing" and returns a sealed, replayable account per facet. Its unit of work is the facet, not the page.
 
 ## Kept
 
@@ -15,7 +15,7 @@ SMESH Crawler answers "which pages matter for this goal" and returns relevant pa
 
 ## Changed
 
-| SMESH Crawler | Sporeline | Why |
+| SMESH Crawler | SMESH Evidence | Why |
 |---|---|---|
 | Campaign of URLs with goal facets | Frozen run of required facets with an origin allowlist | Completion is defined by proof, not by pages visited |
 | BLAKE3 content addresses on the wire | SHA-256 wire digests; BLAKE3 allowed only as a storage index | Interoperable digests for external verifiers |

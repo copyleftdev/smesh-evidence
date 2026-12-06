@@ -1,12 +1,12 @@
 ---
-name: Sporeline work item
+name: SMESH Evidence work item
 about: Define a reviewable change and its local exit gate
 title: ''
 ---
 
 ## Outcome and scope
 
-Name the affected contract, RFC, SPORE requirement or milestone.
+Name the affected contract, RFC, SMEV requirement or milestone.
 
 ## Acceptance
 

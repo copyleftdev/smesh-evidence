@@ -1,16 +1,16 @@
-# sporeline-spec
+# smesh-evidence-spec
 
 **Follow the branches. Bring back proof.**
 
 Engineering specification v0.1 · 2026-12-05 · Proposed · nothing here is implemented
 
-Sporeline is an evidence engine for the public web. You give it a question, a set of required facets, a frozen source allowlist and a root budget. It returns a sealed report. For each facet the report says accepted, unresolved, conflict or blocked. Accepted facets cite exact byte-ranged quotes from hashed artifacts. The report also accounts for every unit of budget, and it replays offline from its journal.
+SMESH Evidence is an evidence engine for the public web. You give it a question, a set of required facets, a frozen source allowlist and a root budget. It returns a sealed report. For each facet the report says accepted, unresolved, conflict or blocked. Accepted facets cite exact byte-ranged quotes from hashed artifacts. The report also accounts for every unit of budget, and it replays offline from its journal.
 
-It succeeds [SMESH Crawler](https://github.com/copyleftdev/smesh-crawler). The crawler found pages that mattered. Sporeline tracks which required proof is still missing, and finds the cheapest authorized way to get it. [The lineage record](docs/decisions/lineage.md) lists what is kept, changed and dropped.
+It succeeds [SMESH Crawler](https://github.com/copyleftdev/smesh-crawler). The crawler found pages that mattered. SMESH Evidence tracks which required proof is still missing, and finds the cheapest authorized way to get it. [The lineage record](docs/decisions/lineage.md) lists what is kept, changed and dropped.
 
 ## Read in this order
 
-1. [PRD](docs/prd/SPORELINE-PRD-v0.1.md): problem, reference world, components, outcomes, research decision
+1. [PRD](docs/prd/SMESH-EVIDENCE-PRD-v0.1.md): problem, reference world, components, outcomes, research decision
 2. [RFCs](docs/rfcs): normative behaviour, one acceptance obligation per requirement
    - [RFC-0001](docs/rfcs/RFC-0001.md) run identity, lifecycle and replay
    - [RFC-0002](docs/rfcs/RFC-0002.md) fetch kernel and scope
@@ -19,7 +19,7 @@ It succeeds [SMESH Crawler](https://github.com/copyleftdev/smesh-crawler). The c
    - [RFC-0005](docs/rfcs/RFC-0005.md) candidate routing and Jev
    - [RFC-0006](docs/rfcs/RFC-0006.md) delegation, A2A and SMESH peers
    - [RFC-0007](docs/rfcs/RFC-0007.md) release, migration and consumers
-3. [Requirements ledger](requirements/sporeline.json) and [milestones and gates](plans/milestones.md)
+3. [Requirements ledger](requirements/smesh-evidence.json) and [milestones and gates](plans/milestones.md)
 4. [Wire contracts](docs/contracts.md), [schemas](schemas/v1) and [fixtures](fixtures)
 5. Decisions: [upstream pins](docs/decisions/upstream.md), [lineage](docs/decisions/lineage.md), [numbers and their sources](docs/decisions/numbers.md)
 

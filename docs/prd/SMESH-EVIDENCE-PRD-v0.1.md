@@ -1,14 +1,14 @@
-# Sporeline engineering specification v0.1
+# SMESH Evidence engineering specification v0.1
 
 Status: proposed · 2026-12-05 · nothing here is implemented or deployed
 
-Given a research question, a set of required facets, a frozen source allowlist and a root budget, Sporeline returns a sealed report. For each facet the report says accepted, unresolved, conflict or blocked. It cites exact byte-ranged excerpts from hashed artifacts and states how much budget was committed, reserved and left. The report replays offline from its journal.
+Given a research question, a set of required facets, a frozen source allowlist and a root budget, SMESH Evidence returns a sealed report. For each facet the report says accepted, unresolved, conflict or blocked. It cites exact byte-ranged excerpts from hashed artifacts and states how much budget was committed, reserved and left. The report replays offline from its journal.
 
-Sporeline succeeds [SMESH Crawler](https://github.com/copyleftdev/smesh-crawler). The crawler proved that model advice can be kept apart from fetch, scope and evidence decisions. Sporeline keeps that split. It adds a facet-first coordinator, a budget ledger that also covers delegated work, and explicit assignment for required branches. A required branch must not depend on whether a signal happened to reach it. [docs/decisions/lineage.md](../decisions/lineage.md) lists what is kept, changed and dropped.
+SMESH Evidence succeeds [SMESH Crawler](https://github.com/copyleftdev/smesh-crawler). The crawler proved that model advice can be kept apart from fetch, scope and evidence decisions. SMESH Evidence keeps that split. It adds a facet-first coordinator, a budget ledger that also covers delegated work, and explicit assignment for required branches. A required branch must not depend on whether a signal happened to reach it. [docs/decisions/lineage.md](../decisions/lineage.md) lists what is kept, changed and dropped.
 
 ## Problem
 
-A crawler can return a hundred relevant pages and still fail a precise question. An agent adds judgment, but it can waste budget, repeat evidence or quietly skip a branch. Sporeline asks one question at every step: which proof is still missing, and what is the cheapest authorized way to get it?
+A crawler can return a hundred relevant pages and still fail a precise question. An agent adds judgment, but it can waste budget, repeat evidence or quietly skip a branch. SMESH Evidence asks one question at every step: which proof is still missing, and what is the cheapest authorized way to get it?
 
 ## Primary user
 
@@ -33,10 +33,10 @@ The fictional City of Tern publishes a permit policy at `https://city.tern.examp
 Proposed CLI, not implemented:
 
 ```
-sporeline run run.json --state-dir ./state --json
-sporeline status <run_id> --json
-sporeline replay <run_id> --offline
-sporeline cancel <run_id>
+smesh-evidence run run.json --state-dir ./state --json
+smesh-evidence status <run_id> --json
+smesh-evidence replay <run_id> --offline
+smesh-evidence cancel <run_id>
 ```
 
 Each invocation writes one machine-readable result to stdout. Diagnostics go to stderr. After M0 a long-running process can offer the same start, get and cancel operations through a local MCP server. No UI is required. A replay visualization may read the journal, but it never feeds back into policy. Every run returns a typed terminal report, even when no evidence was obtained. Operational failure and invalid input are kept apart from a valid but incomplete research result.
@@ -99,7 +99,7 @@ Autonomous vulnerability discovery, unauthorized access, authentication bypass, 
 Before any held-out run, freeze the corpus, the facet and authority rubric, the split between tuning and holdout (deduplicated by origin family), the endpoints and the margins. Compare four arms on matched inputs, root caps, cutoffs, cache policy and seeded fault schedules:
 
 - A: the original SMESH Crawler, deterministic;
-- B: Sporeline, one mesh, deterministic routing;
+- B: SMESH Evidence, one mesh, deterministic routing;
 - C: B plus Jev;
 - D: C plus a specialist mesh.
 
