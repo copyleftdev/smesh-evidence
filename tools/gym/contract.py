@@ -4,8 +4,9 @@ import json
 
 from gym.world import ATTEMPTS_PER_URL, REDIRECT_CAP, SIZE_CAP
 
-def policy_document(world):
-    """The run policy bytes. Their SHA-256 is the run request's policy_digest."""
+def policy_document(world, router=None):
+    """The run policy bytes. Their SHA-256 is the run request's policy_digest. `router`
+    adds RFC-0005 consultation settings; without it the engine routes by baseline only."""
     doc = {
         "contract_version": "0.1",
         "policy_id": "canary-gym-v1",
@@ -18,6 +19,8 @@ def policy_document(world):
         "profiles": {"gym-registration": {"rule": "exact_line",
                                           "template": "Canary {facet_id} is registered."}},
     }
+    if router is not None:
+        doc["router"] = router
     return (json.dumps(doc, sort_keys=True, indent=2) + "\n").encode()
 
 
@@ -25,14 +28,14 @@ def world_id(world):
     return f"gym-{hashlib.sha256(world.nonce).hexdigest()[:6]}-{world.index}"
 
 
-def run_request(world, http_attempts, body_bytes):
+def run_request(world, http_attempts, body_bytes, model_attempts=0, router=None):
     """What an engine under test receives. It never sees the manifest."""
     return {
         "contract_version": "0.1",
         "run_id": world_id(world),
         "goal": "Locate every listed canary and quote its registration line.",
         "mode": "local",
-        "policy_digest": "sha256:" + hashlib.sha256(policy_document(world)).hexdigest(),
+        "policy_digest": "sha256:" + hashlib.sha256(policy_document(world, router)).hexdigest(),
         "created_at": "2030-01-01T00:00:00Z",
         "deadline": "2030-01-02T00:00:00Z",
         "seed": world.index,
@@ -40,9 +43,10 @@ def run_request(world, http_attempts, body_bytes):
         "delegation_depth": 0,
         "allowed_origins": world.allowed,
         "budget": {"http_attempts": http_attempts, "body_bytes": body_bytes,
-                   "model_attempts": 0, "delegations": 0},
+                   "model_attempts": model_attempts, "delegations": 0},
         "facets": [{"facet_id": c["canary_id"],
                     "question": f"Where is canary {c['canary_id']} registered? "
+                                f"It is filed under {c['topic']}. "
                                 "Quote the registration line.",
                     "required": True, "capability_id": "live-docs",
                     "authority_profile_id": "gym-registration"} for c in world.canaries],

@@ -32,6 +32,9 @@ pub struct Facet {
     pub observation_to: Option<String>,
 }
 
+/// Schema bound on paid model attempts (schemas/v1/run-request.json).
+pub const MAX_MODEL_ATTEMPTS: u64 = 10_000;
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RunRequest {
@@ -85,10 +88,16 @@ impl RunRequest {
                 return fail("origin_not_normalized", origin);
             }
         }
-        if self.budget.model_attempts != 0 || self.budget.delegations != 0 {
+        if self.budget.delegations != 0 {
             return fail(
                 "run_request_invalid",
-                "M0 runs spend no model attempts or delegations",
+                "delegation arrives with meshes in M2",
+            );
+        }
+        if self.budget.model_attempts > MAX_MODEL_ATTEMPTS {
+            return fail(
+                "run_request_invalid",
+                "model_attempts above the schema bound",
             );
         }
         Ok(())

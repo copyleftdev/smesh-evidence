@@ -33,6 +33,7 @@ mutant-timeout-refund = []
 mutant-invented-effective-date = []
 mutant-alias-double-count = []
 mutant-content-as-command = []
+mutant-arbitrary-candidate = []
 
 [lints.rust]
 unsafe_code = "forbid"

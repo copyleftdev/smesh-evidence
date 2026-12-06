@@ -7,10 +7,11 @@ use std::path::Path;
 use crate::adapter::Fetcher;
 use crate::engine::Engine;
 use crate::error::{Result, fail};
-use crate::journal::replay_fetcher;
+use crate::journal::{replay_fetcher, replay_provider};
 use crate::policy::{Policy, sha256_hex};
 use crate::report::{Sealed, seal};
 use crate::request::RunRequest;
+use crate::router::RouteProvider;
 
 pub const MAX_INPUT_BYTES: u64 = 16 * 1024 * 1024;
 
@@ -33,8 +34,9 @@ pub fn execute<F: Fetcher>(
     run: &RunRequest,
     policy: &Policy,
     fetcher: F,
+    provider: Option<Box<dyn RouteProvider>>,
 ) -> Result<(Sealed, BTreeMap<String, Vec<u8>>)> {
-    let mut engine = Engine::new(run, policy, fetcher)?;
+    let mut engine = Engine::new(run, policy, fetcher, provider)?;
     engine.crawl()?;
     let sealed = seal(&mut engine)?;
     Ok((sealed, engine.journal.artifacts().clone()))
@@ -81,7 +83,8 @@ pub fn replay(dir: &Path) -> Result<String> {
         .or_else(|e| fail("journal_invalid", e.to_string()))?;
     let artifacts = load_artifacts(&dir.join("artifacts"))?;
     let fetcher = replay_fetcher(&journal, &artifacts)?;
-    let (sealed, _) = execute(&run, &policy, fetcher)?;
+    let provider = replay_provider(&journal)?;
+    let (sealed, _) = execute(&run, &policy, fetcher, provider)?;
     let stored = read_bounded(&dir.join("report.json"))?;
     if sealed.journal != journal {
         return fail("replay_mismatch", "journal differs");

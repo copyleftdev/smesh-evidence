@@ -46,7 +46,28 @@ pub struct Policy {
     pub extractor: String,
     pub seeds: Vec<String>,
     pub profiles: BTreeMap<String, Profile>,
+    /// Provider consultation settings, frozen in the policy digest. Absent: baseline only.
+    #[serde(default)]
+    pub router: Option<RouterPolicy>,
 }
+
+/// RFC-0005 knobs. Every value is a candidate setting ([C] in docs/decisions/numbers.md).
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouterPolicy {
+    /// Most candidates shown to a provider.
+    pub shortlist: u32,
+    /// Consult only when the top two baseline scores differ by at most this much.
+    pub margin: u64,
+    /// Answers below this confidence fall back. Raw confidence is not assumed calibrated.
+    pub confidence_floor: f64,
+    /// Wall-clock wait for one answer.
+    pub timeout_ms: u64,
+}
+
+/// Bounds on router knobs.
+pub const MAX_SHORTLIST: u32 = 64;
+pub const MAX_ROUTER_TIMEOUT_MS: u64 = 60_000;
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
     crate::adapter::to_hex(&Sha256::digest(bytes))
@@ -74,6 +95,14 @@ impl Policy {
             && self.extractor == "markdown-links-v1";
         if !bounded {
             return fail("policy_invalid", "unsupported or unbounded policy");
+        }
+        if let Some(r) = self.router {
+            let sane = (2..=MAX_SHORTLIST).contains(&r.shortlist)
+                && (0.0..=1.0).contains(&r.confidence_floor)
+                && (1..=MAX_ROUTER_TIMEOUT_MS).contains(&r.timeout_ms);
+            if !sane {
+                return fail("policy_invalid", "router settings out of range");
+            }
         }
         if self.seeds.is_empty() || self.seeds.len() > MAX_SEEDS {
             return fail("policy_invalid", "seed count out of range");

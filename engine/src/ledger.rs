@@ -214,6 +214,23 @@ impl Ledger {
         Ok(Status::Released)
     }
 
+    /// Reserve one paid model attempt before a provider is consulted.
+    pub fn reserve_model(&mut self) -> Result<()> {
+        if self.available.model_attempts < 1 {
+            return fail("budget_exhausted", "model_attempts");
+        }
+        self.available.model_attempts = sub(self.available.model_attempts, 1)?;
+        self.reserved.model_attempts = add(self.reserved.model_attempts, 1)?;
+        self.check()
+    }
+
+    /// The provider answered (even with an error): the attempt is spent.
+    pub fn commit_model(&mut self) -> Result<()> {
+        self.reserved.model_attempts = sub(self.reserved.model_attempts, 1)?;
+        self.committed.model_attempts = add(self.committed.model_attempts, 1)?;
+        self.check()
+    }
+
     /// Conservation in every dimension, checked after every mutation.
     pub fn check(&self) -> Result<()> {
         let dims = [

@@ -1,17 +1,18 @@
 //! The M0 run loop: fetch kernel (RFC-0002), ledger (RFC-0003), frontier and verifier
 //! (RFC-0004). Deterministic given the adapter's responses; no clock or network of its own.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::adapter::{Fetcher, Response};
 use crate::clock;
-use crate::error::{Error, Result, fail};
+use crate::error::{Error, Result, add, fail};
 use crate::journal::Journal;
 use crate::ledger::Ledger;
-use crate::policy::{Policy, Target};
+use crate::policy::{Policy, Target, sha256_hex};
 use crate::request::RunRequest;
+use crate::router::{self, Candidate, Outcome, RouteProvider, Scorer};
 use crate::url;
 
 /// Upper bound on frontier pops per run; exceeding it is an integrity failure.
@@ -60,12 +61,21 @@ pub struct Engine<'a, F: Fetcher> {
     pub evidence: Vec<Evidence>,
     pub targets: Vec<Target>,
     pub halted: Option<&'static str>,
+    scorer: Scorer,
+    provider: Option<Box<dyn RouteProvider>>,
+    candidates: u64,
+    slates: u64,
     #[cfg(feature = "mutant-content-as-command")]
     directives: Vec<String>,
 }
 
 impl<'a, F: Fetcher> Engine<'a, F> {
-    pub fn new(run: &'a RunRequest, policy: &'a Policy, fetcher: F) -> Result<Self> {
+    pub fn new(
+        run: &'a RunRequest,
+        policy: &'a Policy,
+        fetcher: F,
+        provider: Option<Box<dyn RouteProvider>>,
+    ) -> Result<Self> {
         let targets = run
             .facets
             .iter()
@@ -88,31 +98,46 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             evidence: Vec::new(),
             targets,
             halted: None,
+            scorer: Scorer::new(run),
+            provider,
+            candidates: 0,
+            slates: 0,
             #[cfg(feature = "mutant-content-as-command")]
             directives: Vec::new(),
         })
     }
 
-    /// Breadth-first over the policy seeds until the frontier empties or a limit halts it.
+    /// Level by level from the policy seeds: within a level the router picks the order,
+    /// so every page keeps its breadth-first depth and exhaustive cost is order-free.
     pub fn crawl(&mut self) -> Result<()> {
         let started =
             json!({ "policy_digest": self.run.policy_digest, "seeds": self.policy.seeds });
         let _ = self
             .journal
             .append("run_started", self.now, None, &started)?;
-        let mut queue: VecDeque<(String, u32)> = self
-            .policy
-            .seeds
-            .iter()
-            .map(|s| (normalize(s), 0))
-            .collect();
+        let seeds: Vec<String> = self.policy.seeds.iter().map(|s| normalize(s)).collect();
+        let mut level = Vec::new();
+        for seed in seeds {
+            level.push(self.candidate(seed, "", 0)?);
+        }
+        let mut next: Vec<Candidate> = Vec::new();
         let mut visited = BTreeSet::new();
         for _ in 0..MAX_STEPS {
-            let Some((target, depth)) = queue.pop_front() else {
-                return Ok(());
-            };
-            match self.step(&target, depth, &mut visited) {
-                Ok(links) => queue.extend(links.into_iter().map(|l| (l, depth.saturating_add(1)))),
+            level.retain(|c| !visited.contains(&c.url));
+            if level.is_empty() {
+                if next.is_empty() {
+                    return Ok(());
+                }
+                level = std::mem::take(&mut next);
+                continue;
+            }
+            let chosen = self.route(&mut level, &mut next)?;
+            match self.step(&chosen.url, chosen.depth, &mut visited) {
+                Ok(links) => {
+                    for (url, anchor) in links {
+                        next.push(self.candidate(url, &anchor, chosen.depth.saturating_add(1))?);
+                    }
+                }
                 Err(e)
                     if matches!(
                         e.code,
@@ -128,12 +153,133 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         fail("frontier_unbounded", "MAX_STEPS exceeded")
     }
 
+    fn candidate(&mut self, url: String, anchor: &str, depth: u32) -> Result<Candidate> {
+        self.candidates = add(self.candidates, 1)?;
+        Ok(Candidate::new(self.candidates, url, anchor, depth))
+    }
+
+    fn unmet(&self) -> BTreeSet<String> {
+        let met: BTreeSet<&str> = self.evidence.iter().map(|e| e.facet_id.as_str()).collect();
+        self.run
+            .facets
+            .iter()
+            .filter(|f| !met.contains(f.facet_id.as_str()))
+            .map(|f| f.facet_id.clone())
+            .collect()
+    }
+
+    /// Take the next candidate: the baseline's best, unless a consulted provider's
+    /// answer survives validation.
+    fn route(
+        &mut self,
+        level: &mut Vec<Candidate>,
+        next: &mut Vec<Candidate>,
+    ) -> Result<Candidate> {
+        let unmet = self.unmet();
+        let mut ranked: Vec<(u64, u64, usize)> = level
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (self.scorer.score(c, &unmet), c.id, i))
+            .collect();
+        ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        let baseline = ranked.first().map_or(0, |r| r.2);
+        let picked = self.consult(level, next, &ranked, &unmet)?;
+        if let Some(id) = picked {
+            if let Some(at) = level.iter().position(|c| c.id == id) {
+                return Ok(level.swap_remove(at));
+            }
+            if let Some(at) = next.iter().position(|c| c.id == id) {
+                return Ok(next.swap_remove(at));
+            }
+        }
+        if baseline >= level.len() {
+            return fail("frontier_invalid", "empty level");
+        }
+        Ok(level.remove(baseline))
+    }
+
+    /// Ask the provider on a close call (RFC-0005). Returns a validated pick, if any.
+    fn consult(
+        &mut self,
+        level: &[Candidate],
+        next: &[Candidate],
+        ranked: &[(u64, u64, usize)],
+        unmet: &BTreeSet<String>,
+    ) -> Result<Option<u64>> {
+        let Some(router) = self.policy.router else {
+            return Ok(None);
+        };
+        let take = usize::try_from(router.shortlist).unwrap_or(usize::MAX);
+        let slate: Vec<&Candidate> = ranked
+            .iter()
+            .take(take)
+            .filter_map(|r| level.get(r.2))
+            .collect();
+        let (Some(top), Some(second)) = (ranked.first(), ranked.get(1)) else {
+            return Ok(None);
+        };
+        let available = self.ledger.available();
+        let close = top.0.saturating_sub(second.0) <= router.margin;
+        if !close || available.model_attempts < 1 || available.http_attempts < 1 {
+            return Ok(None);
+        }
+        let Some(mut provider) = self.provider.take() else {
+            return Ok(None);
+        };
+        self.ledger.reserve_model()?;
+        self.slates = add(self.slates, 1)?;
+        let slate_id = format!("s-{}", self.slates);
+        let questions: Vec<&str> = self
+            .run
+            .facets
+            .iter()
+            .filter(|f| unmet.contains(&f.facet_id))
+            .map(|f| f.question.as_str())
+            .collect();
+        let request = router::request(&slate_id, &questions, &slate);
+        let consultation = provider.consult(&slate_id, &request);
+        self.provider = Some(provider);
+        let undelivered = matches!(
+            consultation.outcome,
+            Outcome::Error("timeout" | "stale_slate" | "provider_unavailable")
+        );
+        if !undelivered {
+            self.ledger.commit_model()?;
+        }
+        let known = |id: u64| next.iter().chain(level.iter()).any(|c| c.id == id);
+        let verdict = router::validate(
+            &slate_id,
+            &slate,
+            &consultation.outcome,
+            router.confidence_floor,
+            &known,
+        );
+        let (output, error) = match &consultation.outcome {
+            Outcome::Answer(v) => (v.clone(), Value::Null),
+            Outcome::Error(kind) => (Value::Null, json!(kind)),
+        };
+        let baseline = slate.first().map(|c| c.label()).unwrap_or_default();
+        let chosen = verdict.map_or_else(|_| baseline.clone(), |id| format!("c-{id}"));
+        let detail = json!({
+            "slate_id": slate_id, "contract": router::CONTRACT,
+            "input_sha256": sha256_hex(request.as_bytes()),
+            "candidates": slate.iter().map(|c| c.label()).collect::<Vec<_>>(),
+            "baseline": baseline, "output": output, "error": error,
+            "latency_ms": consultation.latency_ms, "chosen": chosen,
+            "fallback": verdict.err(),
+        });
+        let _ = self
+            .journal
+            .append("route_chosen", self.now, None, &detail)?;
+        Ok(verdict.ok())
+    }
+
     fn step(
         &mut self,
         target: &str,
         depth: u32,
         visited: &mut BTreeSet<String>,
-    ) -> Result<Vec<String>> {
+    ) -> Result<Vec<Link>> {
         if !visited.insert(target.to_owned()) {
             return Ok(Vec::new());
         }
@@ -193,7 +339,7 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         start: &str,
         depth: u32,
         visited: &mut BTreeSet<String>,
-    ) -> Result<Vec<String>> {
+    ) -> Result<Vec<Link>> {
         let mut chain = vec![start.to_owned()];
         let hops = usize::try_from(self.policy.redirect_cap).unwrap_or(0);
         for _ in 0..=hops {
@@ -337,7 +483,7 @@ impl<'a, F: Fetcher> Engine<'a, F> {
     }
 
     /// Verify exact lines for every target and extract links (markdown-links-v1).
-    fn read(&mut self, source: &str, body: &[u8], captured: Option<i64>) -> Vec<String> {
+    fn read(&mut self, source: &str, body: &[u8], captured: Option<i64>) -> Vec<Link> {
         let Ok(text) = std::str::from_utf8(body) else {
             self.skip(source, "not_utf8");
             return Vec::new();
@@ -370,8 +516,8 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             }
         }
         text.lines()
-            .filter_map(link_target)
-            .map(|l| normalize(&l))
+            .filter_map(link)
+            .map(|(url, anchor)| (normalize(&url), anchor))
             .collect()
     }
 
@@ -488,12 +634,16 @@ fn add_alias(evidence: &mut Evidence, url: &str) {
     }
 }
 
-/// `[anchor](url)` occupying a whole line.
-fn link_target(line: &str) -> Option<String> {
+/// `[anchor](url)` occupying a whole line, as (url, anchor).
+fn link(line: &str) -> Option<(String, String)> {
     let inner = line.strip_prefix('[')?.strip_suffix(')')?;
-    let (_, target) = inner.split_once("](")?;
-    (!target.is_empty() && !target.contains(char::is_whitespace)).then(|| target.to_owned())
+    let (anchor, target) = inner.split_once("](")?;
+    let ok = !target.is_empty() && !target.contains(char::is_whitespace);
+    ok.then(|| (target.to_owned(), anchor.to_owned()))
 }
+
+/// A discovered link: normalized URL and its anchor text.
+pub type Link = (String, String);
 
 #[cfg(test)]
 mod tests {
@@ -547,10 +697,10 @@ mod tests {
     #[test]
     fn links_are_whole_lines() {
         assert_eq!(
-            link_target("[harbor](https://a.example/p)").as_deref(),
-            Some("https://a.example/p")
+            link("[harbor](https://a.example/p)"),
+            Some(("https://a.example/p".to_owned(), "harbor".to_owned()))
         );
-        assert_eq!(link_target("see [x](https://a.example/p)"), None);
-        assert_eq!(link_target("[x](https://a.example/p q)"), None);
+        assert_eq!(link("see [x](https://a.example/p)"), None);
+        assert_eq!(link("[x](https://a.example/p q)"), None);
     }
 }
