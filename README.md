@@ -19,6 +19,7 @@ It succeeds [SMESH Crawler](https://github.com/copyleftdev/smesh-crawler). The c
    - [RFC-0005](docs/rfcs/RFC-0005.md) candidate routing and Jev
    - [RFC-0006](docs/rfcs/RFC-0006.md) delegation, A2A and SMESH peers
    - [RFC-0007](docs/rfcs/RFC-0007.md) release, migration and consumers
+   - [RFC-0008](docs/rfcs/RFC-0008.md) canary gym: a seeded, chaotic synthetic internet
 3. [Requirements ledger](requirements/smesh-evidence.json) and [milestones and gates](plans/milestones.md)
 4. [Wire contracts](docs/contracts.md), [schemas](schemas/v1) and [fixtures](fixtures)
 5. Decisions: [upstream pins](docs/decisions/upstream.md), [lineage](docs/decisions/lineage.md), [numbers and their sources](docs/decisions/numbers.md)
@@ -38,7 +39,15 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 make check PYTHON=.venv/bin/python
 ```
 
-`make check` validates six schemas and rejects five negative fixtures. It recomputes the M0 fixture digests, byte ranges and budget conservation, and traces all 13 requirements into their RFCs and milestones. It also runs a failing control for each check. It makes no network calls. Witnesses for the remaining obligations arrive one PR at a time ([milestones](plans/milestones.md)).
+`make check` validates seven schemas and rejects five negative fixtures. It recomputes the M0 fixture digests, byte ranges and budget conservation, and traces all 17 requirements into their RFCs and milestones. It runs the canary gym corpus: 600 seeded chaotic worlds, with three-way agreement between placement intent, oracle and reference crawl on every canary. It also runs a failing control for each check. It makes no network calls. Witnesses for the remaining obligations arrive one PR at a time ([milestones](plans/milestones.md)).
+
+## Canary gym
+
+Every run generates a new synthetic internet. Canaries get fresh IDs and are hidden in wide, deep or mixed origins, under transient errors, rate limits, truncation, redirects, loops, scope escapes, robots blocks and injected decoy text. The engine has to find every canary that can be found, and say truthfully why it could not find each of the others ([RFC-0008](docs/rfcs/RFC-0008.md)).
+
+```
+python3 tools/gym_cli.py fresh --out runs/ --count 5   # run-N.json for the engine, manifest-N.json for scoring
+```
 
 ## Working here
 

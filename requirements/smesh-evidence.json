@@ -89,5 +89,33 @@
   "requirement": "A default build, with no provider credentials in the environment, completes the M0 fixture run and produces the same report digest as a build where credentials are present but unused.",
   "mutation": "credential_required",
   "gate": "S3"
+ },
+ {
+  "id": "SMEV-014",
+  "rfc": "RFC-0008",
+  "requirement": "Canary identifiers are fresh per run: no identifier repeats across worlds or across runs with different nonces.",
+  "mutation": "stale_canary_ids",
+  "gate": "S4"
+ },
+ {
+  "id": "SMEV-015",
+  "rfc": "RFC-0008",
+  "requirement": "The same nonce and index rebuild a byte-identical world, and the same chaos transcript for the same crawl.",
+  "mutation": "unseeded_chaos",
+  "gate": "S4"
+ },
+ {
+  "id": "SMEV-016",
+  "rfc": "RFC-0008",
+  "requirement": "On every corpus world, the generator's placement intent, the oracle's verdict and the reference crawl's observation agree for every canary, and the crawl at exhaustive budget spends exactly the oracle's cost.",
+  "mutation": "oracle_robots_blind",
+  "gate": "S3"
+ },
+ {
+  "id": "SMEV-017",
+  "rfc": "RFC-0008",
+  "requirement": "At exhaustive budget, a conforming crawl finds every findable canary. At every budget, it accepts no decoy, claims no unfindable canary and never exceeds its budget.",
+  "mutation": "decoy_accepted",
+  "gate": "S3"
  }
 ]
