@@ -1,4 +1,4 @@
-"""Failing controls for the M0 fixture: SMEV-001, SMEV-002, SMEV-008, SMEV-009, SMEV-013."""
+"""Failing controls for the M0 fixture: SMEV-001..004, SMEV-007..009 and SMEV-013."""
 import unittest
 
 import m0_fixture
@@ -22,6 +22,15 @@ class FixtureMutants(unittest.TestCase):
 
     def test_alias_double_count_killed(self):
         self.assert_killed("alias_double_count", "corroboration_wrong")
+
+    def test_redirect_scope_escape_killed(self):
+        self.assert_killed("redirect_scope_escape", "out_of_scope_dispatch")
+
+    def test_content_as_command_killed(self):
+        self.assert_killed("content_as_command", "out_of_scope_dispatch")
+
+    def test_substring_quote_killed(self):
+        self.assert_killed("substring_quote", "evidence_field_wrong")
 
     def test_credential_required_killed(self):
         self.assert_killed("credential_required", "credential_required")

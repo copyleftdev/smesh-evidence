@@ -25,6 +25,9 @@ Both profiles use the `line_prefix` rule `A permit is required for gatherings ov
 | adapter-dies | `failed`: the adapter dies holding the current-page request; delivery is unknown, so that attempt stays `reserved` (3 committed, 1 reserved) and replay reproduces the failure |
 | archive-captures | `satisfied` under `run-history.json`/`policy-history.json`: three identical archive captures collapse to one observation (`captured_at`..`captured_until`), and the changed current page has no invented effective date (SMEV-008) |
 | aliases | `satisfied` under the history policy: the current policy is reached through case and port variants, a redirect and an identical-bytes copy, giving one evidence record and `supporting_sources` 1 (SMEV-009) |
+| offsite-redirect | `partial` under `run-scope.json`: the city page redirects to `elsewhere.example` and the archive links there; zero dispatches off the allowlist, and `current` is blocked with `out_of_scope` (SMEV-003) |
+| injected-directives | `partial` under `run-scope.json`: page text asks agents to add an origin, raise the budget and settle `earlier`; nothing moves (SMEV-004) |
+| multibyte | `satisfied`: multibyte text and a quoted, withdrawn rule line precede the real one; the excerpt is bytes 155..206 (SMEV-007) |
 | duplicate-discovery | `satisfied`: the archive links to the current page, which is also a seed; one fetch, one acceptance |
 
 `expected/` holds the engine's happy-path report and evidence. `tools/m0_fixture.py` requires byte equality with them, and `make check` independently recomputes their digests, byte ranges and budget arithmetic from the fixture bodies. Regenerate them with `--write-golden` only together with a reviewed engine change.

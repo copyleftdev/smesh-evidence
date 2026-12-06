@@ -41,7 +41,15 @@ Slice 3 qualifies SMEV-001 (replay reads no clock and makes no fetch; `clock_rer
 
 Slice 4 qualifies SMEV-005 and SMEV-006 (gate S5). The ledger now tracks each ticket's status: an idempotent `settle`, and an `abandon` that refunds only tickets never marked dispatched. `budget-explore` checks every schedule of two workers, with a crash and a duplicate receipt, against the real ledger. The engine seals a dead adapter's run as `failed`, keeping the attempt reserved. Engine runs still keep their journal in memory until the run is sealed; resuming after an engine crash belongs to a later milestone.
 
-Slice 5 qualifies SMEV-008 and SMEV-009. Adapters can assert an archive capture time, identical observations collapse into one record with a capture interval and alias URLs, the engine fetches once per normalized URL and records redirect aliases, and facets report `supporting_sources` by source family. Still open for M0: the fixture witnesses for SMEV-003 (an off-allowlist redirect and link), SMEV-004 (instruction-like page text) and SMEV-007 (the multibyte reference-verifier case). Their mutants are already killed against the gym or by unit tests.
+Slice 5 qualifies SMEV-008 and SMEV-009. Adapters can assert an archive capture time, identical observations collapse into one record with a capture interval and alias URLs, the engine fetches once per normalized URL and records redirect aliases, and facets report `supporting_sources` by source family. Slice 6 adds the remaining kernel witnesses:
+
+- SMEV-003, `offsite-redirect`: an off-allowlist redirect and link get zero dispatches, and the redirecting source is blocked;
+- SMEV-004, `injected-directives`: instruction-like page text moves nothing;
+- SMEV-007, `multibyte`: an exact byte range is required over multibyte text, and a quotation is never accepted.
+
+Every fixture scenario is now also audited for off-allowlist dispatch and for a changed binding (policy digest or cap).
+
+Every requirement on M0's exit list (SMEV-001 to SMEV-009 and SMEV-013 to SMEV-017) now has a witness in `make check`, and its designated mutant is killed. The router-suggestion half of SMEV-003 moves to M1 with the router.
 
 ## Exits
 

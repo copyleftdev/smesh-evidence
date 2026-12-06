@@ -1,0 +1,52 @@
+{
+  "note": "Multibyte text and a quoted, withdrawn copy of the rule before the real line: the excerpt is the source's own whole line at its exact byte range (SMEV-007).",
+  "script": {
+    "https://archive.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://city.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://archive.tern.example/snapshot": [
+      {
+        "status": 200,
+        "body_file": "earlier.txt"
+      }
+    ],
+    "https://city.tern.example/effective-policy": [
+      {
+        "status": 200,
+        "body_file": "current-multibyte.txt"
+      }
+    ]
+  },
+  "expect": {
+    "outcome": "satisfied",
+    "facets": {
+      "current": {
+        "state": "accepted",
+        "reason_codes": []
+      },
+      "earlier": {
+        "state": "accepted",
+        "reason_codes": []
+      }
+    },
+    "http_attempts": 4,
+    "evidence": {
+      "current": {
+        "count": 1,
+        "supporting_sources": 1,
+        "excerpt": "A permit is required for gatherings over 50 people.",
+        "start_byte": 155,
+        "end_byte": 206
+      }
+    }
+  }
+}
