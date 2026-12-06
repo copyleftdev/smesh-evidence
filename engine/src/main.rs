@@ -136,9 +136,15 @@ fn run_live(
         Err(_) => Resolver::System,
     };
     let ca = flag(args, "--ca").ok().map(PathBuf::from);
-    let (pacing, _) = policy.step5()?;
-    let interval = std::time::Duration::from_millis(pacing.min_interval_ms);
-    let fetcher = LiveFetcher::new(resolver, policy.size_cap_bytes, ca.as_deref(), interval)?;
+    let (pacing, _, timeouts) = policy.live()?;
+    let ms = std::time::Duration::from_millis;
+    let fetcher = LiveFetcher::new(
+        resolver,
+        policy.size_cap_bytes,
+        ca.as_deref(),
+        ms(pacing.min_interval_ms),
+        (ms(timeouts.connect_ms), ms(timeouts.io_ms)),
+    )?;
     let provider = router_provider(args, args.len(), &policy)?;
     let (sealed, artifacts) = execute(&request, &policy, fetcher, provider)?;
     persist(state, &run_bytes, &policy_bytes, &sealed, &artifacts)?;

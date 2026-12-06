@@ -163,6 +163,16 @@
             "retry_after_ceiling_s": {"type": "integer", "minimum": 0, "maximum": 3600}
           }
         },
+        "timeouts": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Live connection waits: to open a connection, and for any one read or write once open. A fault ends that URL's attempt only; its ticket stays reserved. Required for live runs.",
+          "required": ["connect_ms", "io_ms"],
+          "properties": {
+            "connect_ms": {"type": "integer", "minimum": 1, "maximum": 600000},
+            "io_ms": {"type": "integer", "minimum": 1, "maximum": 600000}
+          }
+        },
         "circuit": {
           "type": "object",
           "additionalProperties": false,

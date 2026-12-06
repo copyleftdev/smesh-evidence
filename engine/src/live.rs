@@ -26,10 +26,6 @@ use crate::engine::MAX_ADDRESSES;
 use crate::error::{Error, Result, fail};
 use crate::url;
 
-/// TCP connect wait ([C]).
-pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// Wait for any one read or write ([C]).
-pub const IO_TIMEOUT: Duration = Duration::from_secs(20);
 /// Longest status line plus headers accepted ([C]).
 pub const MAX_HEAD: u64 = 32 * 1024;
 /// Most chunks in one chunked body, and most interim (1xx) heads skipped ([C]).
@@ -97,6 +93,9 @@ pub struct LiveFetcher {
     resolver: Resolver,
     size_cap: u64,
     tls: Arc<rustls::ClientConfig>,
+    /// TCP connect wait, and wait for any one read or write (policy `network.timeouts`).
+    connect_timeout: Duration,
+    io_timeout: Duration,
     /// Step 5 pacing: least gap between two requests to one origin.
     #[cfg_attr(feature = "mutant-wait-skipped", allow(dead_code))]
     min_interval: Duration,
@@ -112,6 +111,7 @@ impl LiveFetcher {
         size_cap: u64,
         ca: Option<&Path>,
         min_interval: Duration,
+        timeouts: (Duration, Duration),
     ) -> Result<Self> {
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
@@ -134,6 +134,8 @@ impl LiveFetcher {
             resolver,
             size_cap,
             tls: Arc::new(tls),
+            connect_timeout: timeouts.0,
+            io_timeout: timeouts.1,
             min_interval,
             last_sent: BTreeMap::new(),
         })
@@ -172,7 +174,7 @@ impl LiveFetcher {
             .lookup(host, port)
             .first()
             .copied()
-            .ok_or_else(|| Error::new("adapter_io", "unresolved"))
+            .ok_or_else(|| Error::new("fetch_io", "unresolved"))
     }
 }
 
@@ -191,11 +193,11 @@ impl Fetcher for LiveFetcher {
         let (host, port) = parsed.host_port()?;
         let ip = self.connect_to(&host, port, pin)?;
         self.pace(&parsed.origin);
-        let tcp = TcpStream::connect_timeout(&SocketAddr::new(ip, port), CONNECT_TIMEOUT)
-            .or_else(|e| fail("adapter_io", e.to_string()))?;
-        tcp.set_read_timeout(Some(IO_TIMEOUT))
-            .and_then(|()| tcp.set_write_timeout(Some(IO_TIMEOUT)))
-            .or_else(|e| fail("adapter_io", e.to_string()))?;
+        let tcp = TcpStream::connect_timeout(&SocketAddr::new(ip, port), self.connect_timeout)
+            .map_err(io_fault)?;
+        tcp.set_read_timeout(Some(self.io_timeout))
+            .and_then(|()| tcp.set_write_timeout(Some(self.io_timeout)))
+            .map_err(io_fault)?;
         let authority = parsed.origin.split_once("://").map_or("", |(_, a)| a);
         let request = format!(
             "GET {} HTTP/1.1\r\nHost: {authority}\r\nUser-Agent: {USER_AGENT}\r\n\
@@ -206,9 +208,9 @@ impl Fetcher for LiveFetcher {
             return exchange(tcp, &request, &parsed, self.size_cap);
         }
         let name =
-            ServerName::try_from(host.clone()).or_else(|e| fail("adapter_io", e.to_string()))?;
+            ServerName::try_from(host.clone()).or_else(|e| fail("fetch_io", e.to_string()))?;
         let connection = rustls::ClientConnection::new(Arc::clone(&self.tls), name)
-            .or_else(|e| fail("adapter_io", e.to_string()))?;
+            .or_else(|e| fail("fetch_io", e.to_string()))?;
         exchange(
             rustls::StreamOwned::new(connection, tcp),
             &request,
@@ -216,6 +218,17 @@ impl Fetcher for LiveFetcher {
             self.size_cap,
         )
     }
+}
+
+/// A network or TLS failure on one connection. It ends that URL's attempt, never the run:
+/// the request may or may not have arrived, so the kernel keeps its ticket reserved.
+#[allow(clippy::needless_pass_by_value)] // shaped for `map_err`
+fn io_fault(e: std::io::Error) -> Error {
+    let code = match e.kind() {
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => "fetch_timeout",
+        _ => "fetch_io",
+    };
+    Error::new(code, e.to_string())
 }
 
 /// The parts of a response head the kernel uses.
@@ -237,7 +250,7 @@ fn exchange<S: Read + Write>(
     stream
         .write_all(request.as_bytes())
         .and_then(|()| stream.flush())
-        .or_else(|e| fail("adapter_io", e.to_string()))?;
+        .map_err(io_fault)?;
     let mut reader = BufReader::new(stream);
     let mut head = read_head(&mut reader)?;
     for _ in 0..MAX_INTERIM {
@@ -259,7 +272,7 @@ fn exchange<S: Read + Write>(
     } else {
         let body = read_up_to(&mut reader, cap.saturating_add(1))?;
         if u64::try_from(body.len()).unwrap_or(u64::MAX) > cap {
-            return fail("adapter_protocol", "undeclared body over the size cap");
+            return fail("fetch_protocol", "undeclared body over the size cap");
         }
         body
     };
@@ -282,10 +295,10 @@ fn read_line<R: BufRead>(reader: &mut R, budget: &mut u64) -> Result<String> {
     let read = reader
         .take(*budget)
         .read_until(b'\n', &mut line)
-        .or_else(|e| fail("adapter_io", e.to_string()))?;
+        .map_err(io_fault)?;
     *budget = budget.saturating_sub(u64::try_from(read).unwrap_or(u64::MAX));
     if !line.ends_with(b"\n") {
-        return fail("adapter_protocol", "truncated or oversize head");
+        return fail("fetch_protocol", "truncated or oversize head");
     }
     Ok(String::from_utf8_lossy(&line).trim_end().to_owned())
 }
@@ -297,7 +310,7 @@ fn read_head<R: BufRead>(reader: &mut R) -> Result<Head> {
     let version = parts.next().unwrap_or_default();
     let status = parts.next().and_then(|s| s.parse::<u16>().ok());
     let (true, Some(status)) = (version.starts_with("HTTP/1."), status) else {
-        return fail("adapter_protocol", "bad status line");
+        return fail("fetch_protocol", "bad status line");
     };
     let mut head = Head {
         status,
@@ -309,14 +322,14 @@ fn read_head<R: BufRead>(reader: &mut R) -> Result<Head> {
             return Ok(head);
         }
         let Some((name, value)) = line.split_once(':') else {
-            return fail("adapter_protocol", "bad header line");
+            return fail("fetch_protocol", "bad header line");
         };
         let value = value.trim();
         match name.trim().to_ascii_lowercase().as_str() {
             "content-length" => {
                 let length = value.parse::<u64>().ok();
                 if length.is_none() || head.length.is_some_and(|l| Some(l) != length) {
-                    return fail("adapter_protocol", "bad content-length");
+                    return fail("fetch_protocol", "bad content-length");
                 }
                 head.length = length;
             }
@@ -333,7 +346,7 @@ fn read_up_to<R: Read>(reader: &mut R, limit: u64) -> Result<Vec<u8>> {
     let _ = reader
         .take(limit)
         .read_to_end(&mut body)
-        .or_else(|e| fail("adapter_io", e.to_string()))?;
+        .map_err(io_fault)?;
     Ok(body)
 }
 
@@ -344,7 +357,7 @@ fn read_chunked<R: BufRead>(reader: &mut R, cap: u64) -> Result<Vec<u8>> {
         let size_line = read_line(reader, &mut budget)?;
         let size_hex = size_line.split(';').next().unwrap_or_default().trim();
         let size = u64::from_str_radix(size_hex, 16)
-            .or_else(|_| fail("adapter_protocol", "bad chunk size"))?;
+            .or_else(|_| fail("fetch_protocol", "bad chunk size"))?;
         if size == 0 {
             while !read_line(reader, &mut budget)?.is_empty() {}
             return Ok(body);
@@ -353,18 +366,18 @@ fn read_chunked<R: BufRead>(reader: &mut R, cap: u64) -> Result<Vec<u8>> {
             .ok()
             .and_then(|len| len.checked_add(size));
         if total.is_none_or(|t| t > cap) {
-            return fail("adapter_protocol", "undeclared body over the size cap");
+            return fail("fetch_protocol", "undeclared body over the size cap");
         }
         let chunk = read_up_to(reader, size)?;
         if u64::try_from(chunk.len()).ok() != Some(size) {
-            return fail("adapter_io", "chunk cut short");
+            return fail("fetch_io", "chunk cut short");
         }
         body.extend_from_slice(&chunk);
         if !read_line(reader, &mut budget)?.is_empty() {
-            return fail("adapter_protocol", "chunk not terminated");
+            return fail("fetch_protocol", "chunk not terminated");
         }
     }
-    fail("adapter_protocol", "too many chunks")
+    fail("fetch_protocol", "too many chunks")
 }
 
 /// A `Location` value made absolute against the URL it came from.
@@ -447,20 +460,17 @@ mod tests {
             Some((0, 99))
         );
         let undeclared = fetch_from("HTTP/1.1 200 OK\r\n\r\n0123456789A", 10);
-        assert_eq!(
-            undeclared.map_err(|e| e.code).err(),
-            Some("adapter_protocol")
-        );
+        assert_eq!(undeclared.map_err(|e| e.code).err(), Some("fetch_protocol"));
         let chunked = fetch_from(
             "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nb\r\n",
             10,
         );
-        assert_eq!(chunked.map_err(|e| e.code).err(), Some("adapter_protocol"));
+        assert_eq!(chunked.map_err(|e| e.code).err(), Some("fetch_protocol"));
         let conflict = fetch_from(
             "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n",
             10,
         );
-        assert_eq!(conflict.map_err(|e| e.code).err(), Some("adapter_protocol"));
+        assert_eq!(conflict.map_err(|e| e.code).err(), Some("fetch_protocol"));
     }
 
     #[test]

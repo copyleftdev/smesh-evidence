@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use crate::adapter::{ReplayFetcher, Response};
 use crate::clock;
-use crate::engine::ADAPTER_FAULTS;
+use crate::engine::{ADAPTER_FAULTS, URL_FAULTS};
 use crate::error::{Error, Result, add, fail};
 use crate::policy::sha256_hex;
 use crate::router::{Consultation, Outcome, ReplayProvider, RouteProvider, error_kind};
@@ -230,6 +230,7 @@ fn uncertain(detail: &Value) -> Result<((String, u32), &'static str)> {
         .unwrap_or_default();
     let code = ADAPTER_FAULTS
         .iter()
+        .chain(URL_FAULTS.iter())
         .find(|c| **c == code)
         .ok_or_else(|| Error::new("journal_invalid", "operation_uncertain error"))?;
     let url = detail

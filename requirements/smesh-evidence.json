@@ -187,5 +187,12 @@
   "requirement": "A `Retry-After` above the operator's ceiling is never cut short: the URL is not retried in the run, and its facet is blocked with `retry_after_over_ceiling`.",
   "mutation": "retry_after_clamped",
   "gate": "S3"
+ },
+ {
+  "id": "SMEV-028",
+  "rfc": "RFC-0003",
+  "requirement": "A fault of one live connection (timeout, refused or reset connection, TLS failure or malformed response) ends only that attempt: it is journaled as uncertain with its ticket kept reserved, the URL may be retried within its attempt limit, a URL with no successful attempt blocks its facets with `fetch_uncertain`, and the run goes on to seal by its facets rather than `failed`.",
+  "mutation": "fault_ends_run",
+  "gate": "S3"
  }
 ]
