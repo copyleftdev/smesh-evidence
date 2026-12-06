@@ -1,0 +1,11 @@
+{
+  "name": "smesh-jev-route",
+  "private": true,
+  "description": "Jev (TypeSafe System One) as an smesh-evidence routing provider (RFC-0005, smesh-route-0.1).",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22.18" },
+  "dependencies": { "@typesafe-ai/sdk": "0.7.0" },
+  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.9.3" },
+  "scripts": { "typecheck": "tsc --noEmit" }
+}
