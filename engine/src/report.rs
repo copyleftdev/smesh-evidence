@@ -105,6 +105,23 @@ fn outcome([accepted, open, blocked]: [usize; 3]) -> &'static str {
     }
 }
 
+/// The seal time comes from the logical clock, so replay reproduces it exactly.
+#[cfg(not(feature = "mutant-clock-reread"))]
+fn sealed_at(now: i64) -> String {
+    clock::format(now)
+}
+
+/// Planted defect: the seal reads the wall clock (RFC-0001 SMEV-001).
+#[cfg(feature = "mutant-clock-reread")]
+fn sealed_at(_now: i64) -> String {
+    let wall = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let secs = i64::try_from(wall.as_secs()).unwrap_or_default();
+    let base = clock::format(secs);
+    format!("{}.{:09}Z", base.trim_end_matches('Z'), wall.subsec_nanos())
+}
+
 pub fn seal<F: Fetcher>(engine: &mut Engine<'_, F>) -> Result<Sealed> {
     let (facets, counts) = facet_states(engine);
     let outcome = outcome(counts);
@@ -132,7 +149,7 @@ pub fn seal<F: Fetcher>(engine: &mut Engine<'_, F>) -> Result<Sealed> {
         "contract_version": "0.1",
         "run_id": engine.run.run_id,
         "outcome": outcome,
-        "sealed_at": clock::format(engine.now),
+        "sealed_at": sealed_at(engine.now),
         "policy_digest": engine.run.policy_digest,
         "journal_digest": digest,
         "cap": budget_json(cap),

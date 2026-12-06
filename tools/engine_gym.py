@@ -16,6 +16,7 @@ independently of anything the engine claims:
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -38,6 +39,15 @@ WORKERS = 4  # [C] parallel engine runs; bounded so the host stays responsive
 MUTANTS = {"substring_quote": "mutant-substring-quote",
            "redirect_scope_escape": "mutant-redirect-scope-escape"}
 TIMEOUT_S = 120
+# Dummy provider variables for the SMEV-013 witness. Real values are never passed: every
+# engine run gets a scrubbed environment (PATH only) unless a test adds these on purpose.
+DUMMY_CREDENTIALS = {"OPENROUTER_API_KEY": "dummy", "ANTHROPIC_API_KEY": "dummy",
+                     "JEV_API_KEY": "dummy", "SMESH_EVIDENCE_PROVIDER_KEY": "dummy"}
+
+
+def engine_env(extra=None):
+    """PATH only, plus any explicitly supplied variables. No inherited credentials."""
+    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **(extra or {})}
 
 
 def build_engine(feature):
@@ -73,7 +83,8 @@ def run_engine(engine, world, run, work, tag):
            "--state-dir", str(state), "--exec", sys.executable,
            str(ROOT / "tools/gym_serve.py"), "--nonce", world.nonce.hex(),
            "--index", str(world.index), "--log", str(log)]
-    done = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S)
+    done = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S,
+                          env=engine_env())
     if done.returncode != 0:
         raise Fault("engine_failed", f"world {world.index} {tag}: {done.stderr.strip()}")
     return json.loads(done.stdout), state, log
@@ -138,7 +149,8 @@ def check_exhaustive(engine, world, verdicts, cost, work, validators):
     for line in (state / "journal.jsonl").read_text().splitlines():
         require_valid(validators["journal-event"], json.loads(line)["event"], "journal_shape")
     replayed = subprocess.run([str(engine), "replay", "--state-dir", str(state)],
-                              capture_output=True, text=True, timeout=TIMEOUT_S)
+                              capture_output=True, text=True, timeout=TIMEOUT_S,
+                              env=engine_env())
     if replayed.returncode != 0 or json.loads(replayed.stdout) != report:
         raise Fault("replay_mismatch", f"world {world.index}: {replayed.stderr.strip()}")
     return findable

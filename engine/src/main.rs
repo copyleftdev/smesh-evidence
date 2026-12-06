@@ -25,7 +25,24 @@ fn flag(args: &[String], name: &str) -> Result<String> {
         .ok_or_else(|| Error::new("usage", USAGE))
 }
 
+/// Planted defect: refuse to start without a provider key (RFC-0007 SMEV-013).
+#[cfg(feature = "mutant-credential-required")]
+fn require_credentials() -> Result<()> {
+    if std::env::var_os("SMESH_EVIDENCE_PROVIDER_KEY").is_none() {
+        return fail("credential_missing", "SMESH_EVIDENCE_PROVIDER_KEY");
+    }
+    Ok(())
+}
+
+/// The default build needs no credentials at all.
+#[cfg(not(feature = "mutant-credential-required"))]
+#[allow(clippy::unnecessary_wraps)]
+fn require_credentials() -> Result<()> {
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<String> {
+    require_credentials()?;
     let run_path = PathBuf::from(args.first().ok_or_else(|| Error::new("usage", USAGE))?);
     let policy_path = PathBuf::from(flag(args, "--policy")?);
     let state = PathBuf::from(flag(args, "--state-dir")?);
