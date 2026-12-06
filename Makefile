@@ -16,5 +16,6 @@ check:
 	$(PYTHON) tools/budget_check.py
 	$(PYTHON) tools/m0_fixture.py
 	$(PYTHON) tools/engine_gym.py
+	$(PYTHON) tools/engine_gym.py --order best_first
 	$(PYTHON) tools/router_check.py
 	$(PYTHON) -m unittest discover -s tools -p 'test_*.py'

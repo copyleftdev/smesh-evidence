@@ -49,8 +49,9 @@ pub struct Policy {
     /// Provider consultation settings, frozen in the policy digest. Absent: baseline only.
     #[serde(default)]
     pub router: Option<RouterPolicy>,
-    /// Frontier order within a level: `scent` (the baseline, default) or `discovery`
-    /// (breadth-first, the M0 order; an ablation arm for routing comparisons).
+    /// Frontier order: `scent` (baseline within a breadth-first level, default),
+    /// `discovery` (breadth-first, the M0 order; an ablation arm) or `best_first` (one pool
+    /// ranked by score, then depth; can follow a scented chain down).
     #[serde(default = "default_order")]
     pub frontier_order: String,
 }
@@ -104,10 +105,13 @@ impl Policy {
         if !bounded {
             return fail("policy_invalid", "unsupported or unbounded policy");
         }
-        if !matches!(self.frontier_order.as_str(), "scent" | "discovery") {
+        if !matches!(
+            self.frontier_order.as_str(),
+            "scent" | "discovery" | "best_first"
+        ) {
             return fail(
                 "policy_invalid",
-                "frontier_order must be scent or discovery",
+                "frontier_order must be scent, discovery or best_first",
             );
         }
         if let Some(r) = self.router {

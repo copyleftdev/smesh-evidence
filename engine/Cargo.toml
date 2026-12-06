@@ -34,6 +34,7 @@ mutant-invented-effective-date = []
 mutant-alias-double-count = []
 mutant-content-as-command = []
 mutant-arbitrary-candidate = []
+mutant-no-depth-repair = []
 
 [lints.rust]
 unsafe_code = "forbid"

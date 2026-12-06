@@ -59,6 +59,7 @@ Slice 1 adds the router port:
 - **Recall:** with topics in the gym questions, mean recall over the 1/4, 1/2 and 3/4 budget fractions rose from 38.6% to 64.0%. Exhaustive cost is unchanged.
 - **Provider port:** on close calls the engine can consult an exec provider (`--router`), with a wall-clock timeout, a model-attempt charge, a `route_chosen` journal record and replay from the journal.
 - **SMEV-010:** qualified by `tools/router_check.py`, which kills `arbitrary_candidate`.
+- **SMEV-018 (slice 3):** the opt-in `best_first` frontier, with depth repair, passes the exhaustive 300-world gym check, and `no_depth_repair` is killed.
 
 Slice 2 runs the preregistered held-out comparison ([docs/decisions/routing-comparison.md](../docs/decisions/routing-comparison.md), committed before the run). It compares discovery order, the scent baseline and the baseline plus a contrarian fake provider on 300 fresh holdout worlds with identical inputs.
 
@@ -73,7 +74,7 @@ M1's exit list is met with a fake provider: deterministic admission, fallback on
 | Milestone | Build | Exit evidence | Requirements |
 |---|---|---|---|
 | M0 | Single-process Rust runner, scripted fixture adapters, deterministic frontier, immutable artifacts and journal, verifier, sealed report, CLI | One task succeeds end to end; partial and blocked are distinct; offline replay matches; no network or credentials; the engine replaces the reference crawl on the canary gym corpus and meets SMEV-017 | SMEV-001, SMEV-002, SMEV-003, SMEV-004, SMEV-005, SMEV-006, SMEV-007, SMEV-008, SMEV-009, SMEV-013, SMEV-014, SMEV-015, SMEV-016, SMEV-017 |
-| M1 | Router port, deterministic shortlist, fake Jev adapter with fallback, journaled observations | Every candidate is admitted deterministically; unknown candidate, quota, stale slate and timeout all fall back; held-out routing comparison on identical inputs | SMEV-010 |
+| M1 | Router port, deterministic shortlist, fake Jev adapter with fallback, journaled observations | Every candidate is admitted deterministically; unknown candidate, quota, stale slate and timeout all fall back; held-out routing comparison on identical inputs | SMEV-010, SMEV-018 |
 | M2 | One mesh, explicitly dispatched live and archive roles, local A2A/QUIC adapters | Signed, replay-protected admission; stale worker fenced; both required branches recorded even if one misses diffusion; no root cap exceeded | SMEV-011, SMEV-012 |
 | M3 | Second mesh with an independent failure boundary, leased tickets, controlled reconnect | Crash and partition suite on the same root budget; honest failure when a required branch is lost; beats the one-mesh gate before becoming default | SMEV-005, SMEV-006, SMEV-012 (cross-mesh) |
 | M4 | KILO read-only fixture consumer, worker deployment docs, optional MCP | Schema compatibility; corrections replay; no live downstream actions; one operator walkthrough with block diagnostics and rollback | SMEV-013 (consumer) |

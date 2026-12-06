@@ -65,6 +65,14 @@ pub struct Engine<'a, F: Fetcher> {
     provider: Option<Box<dyn RouteProvider>>,
     candidates: u64,
     slates: u64,
+    /// Depth each fetched URL (or redirect hop) was reached at; lowered by repair.
+    known: BTreeMap<String, u32>,
+    /// Least depth at which a URL was refused as beyond the crawl depth.
+    deferred: BTreeMap<String, u32>,
+    /// Links read from each fetched page, for depth repair without a refetch.
+    links_of: BTreeMap<String, Vec<Link>>,
+    /// Redirect hop issued by each URL.
+    hops: BTreeMap<String, String>,
     #[cfg(feature = "mutant-content-as-command")]
     directives: Vec<String>,
 }
@@ -102,13 +110,21 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             provider,
             candidates: 0,
             slates: 0,
+            known: BTreeMap::new(),
+            deferred: BTreeMap::new(),
+            links_of: BTreeMap::new(),
+            hops: BTreeMap::new(),
             #[cfg(feature = "mutant-content-as-command")]
             directives: Vec::new(),
         })
     }
 
-    /// Level by level from the policy seeds: within a level the router picks the order,
-    /// so every page keeps its breadth-first depth and exhaustive cost is order-free.
+    /// Frontier walk from the policy seeds. In `scent` and `discovery` order the router
+    /// orders one breadth-first level at a time. In `best_first` the frontier is one pool
+    /// ranked by score, then depth, then ID, so a scented chain can be followed down.
+    /// Depth repair keeps gating exact in every order: a page reached again by a shorter
+    /// path re-offers its links and redirect hop at the corrected depth without a refetch,
+    /// so the pages fetched are exactly those within the true depth limit, each once.
     pub fn crawl(&mut self) -> Result<()> {
         let started =
             json!({ "policy_digest": self.run.policy_digest, "seeds": self.policy.seeds });
@@ -120,10 +136,11 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         for seed in seeds {
             level.push(self.candidate(seed, "", 0)?);
         }
+        let pooled = self.policy.frontier_order == "best_first";
         let mut next: Vec<Candidate> = Vec::new();
         let mut visited = BTreeSet::new();
         for _ in 0..MAX_STEPS {
-            level.retain(|c| !visited.contains(&c.url));
+            level.retain(|c| self.open(c, &visited));
             if level.is_empty() {
                 if next.is_empty() {
                     return Ok(());
@@ -132,10 +149,16 @@ impl<'a, F: Fetcher> Engine<'a, F> {
                 continue;
             }
             let chosen = self.route(&mut level, &mut next)?;
-            match self.step(&chosen.url, chosen.depth, &mut visited) {
-                Ok(links) => {
-                    for (url, anchor) in links {
-                        next.push(self.candidate(url, &anchor, chosen.depth.saturating_add(1))?);
+            let found = if visited.contains(&chosen.url) {
+                Ok(self.repair(&chosen.url, chosen.depth))
+            } else {
+                self.step(&chosen.url, chosen.depth, &mut visited)
+            };
+            match found {
+                Ok(offers) => {
+                    for (url, anchor, depth) in self.with_hop(&chosen, offers) {
+                        let candidate = self.candidate(url, &anchor, depth)?;
+                        if pooled { &mut level } else { &mut next }.push(candidate);
                     }
                 }
                 Err(e)
@@ -151,6 +174,48 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             }
         }
         fail("frontier_unbounded", "MAX_STEPS exceeded")
+    }
+
+    /// Worth popping: never seen, deferred only at a greater depth, or seen deeper.
+    #[cfg(not(feature = "mutant-no-depth-repair"))]
+    fn open(&self, c: &Candidate, visited: &BTreeSet<String>) -> bool {
+        if visited.contains(&c.url) {
+            return self.known.get(&c.url).is_some_and(|d| c.depth < *d);
+        }
+        self.deferred.get(&c.url).is_none_or(|d| c.depth < *d)
+    }
+
+    /// Planted defect: the first depth a URL is met at is final (RFC-0005 SMEV-018).
+    #[cfg(feature = "mutant-no-depth-repair")]
+    fn open(&self, c: &Candidate, visited: &BTreeSet<String>) -> bool {
+        !visited.contains(&c.url) && !self.deferred.contains_key(&c.url)
+    }
+
+    /// A fetched page reached by a shorter path: re-offer its links one deeper.
+    fn repair(&mut self, url: &str, depth: u32) -> Vec<Offer> {
+        let _ = self.known.insert(url.to_owned(), depth);
+        if self.skips.get(url).is_some_and(|r| r == "beyond_depth") {
+            let _ = self.skips.remove(url);
+        }
+        let below = depth.saturating_add(1);
+        self.links_of
+            .get(url)
+            .map(|links| {
+                links
+                    .iter()
+                    .map(|(u, a)| (u.clone(), a.clone(), below))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Links found at `chosen`, plus its redirect hop at the same depth, if any.
+    fn with_hop(&self, chosen: &Candidate, offers: Vec<Offer>) -> Vec<Offer> {
+        let mut out = offers;
+        if let Some(hop) = self.hops.get(&chosen.url) {
+            out.push((hop.clone(), String::new(), chosen.depth));
+        }
+        out
     }
 
     fn candidate(&mut self, url: String, anchor: &str, depth: u32) -> Result<Candidate> {
@@ -188,7 +253,12 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             .enumerate()
             .map(|(i, c)| (self.score(c, &unmet), c.id, i))
             .collect();
-        ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        let depth = |r: &(u64, u64, usize)| level.get(r.2).map_or(u32::MAX, |c| c.depth);
+        ranked.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then(depth(a).cmp(&depth(b)))
+                .then(a.1.cmp(&b.1))
+        });
         let baseline = ranked.first().map_or(0, |r| r.2);
         let picked = self.consult(level, next, &ranked, &unmet)?;
         if let Some(id) = picked {
@@ -286,15 +356,37 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         target: &str,
         depth: u32,
         visited: &mut BTreeSet<String>,
-    ) -> Result<Vec<Link>> {
+    ) -> Result<Vec<Offer>> {
         if !visited.insert(target.to_owned()) {
             return Ok(Vec::new());
         }
         if let Some(reason) = self.gate(target, depth)? {
+            if reason == "beyond_depth" {
+                // Not final: a shorter path found later may still admit it.
+                let _ = visited.remove(target);
+                self.defer(target, depth);
+            }
             self.skip(target, reason);
             return Ok(Vec::new());
         }
-        self.visit(target, depth, visited)
+        self.admit(target, depth);
+        let below = depth.saturating_add(1);
+        let links = self.visit(target, depth, visited)?;
+        Ok(links.into_iter().map(|(u, a)| (u, a, below)).collect())
+    }
+
+    fn defer(&mut self, url: &str, depth: u32) {
+        let at = self.deferred.entry(url.to_owned()).or_insert(depth);
+        *at = (*at).min(depth);
+    }
+
+    /// Record the depth a URL is fetched at, clearing a superseded depth refusal.
+    fn admit(&mut self, url: &str, depth: u32) {
+        let _ = self.known.insert(url.to_owned(), depth);
+        let _ = self.deferred.remove(url);
+        if self.skips.get(url).is_some_and(|r| r == "beyond_depth") {
+            let _ = self.skips.remove(url);
+        }
     }
 
     /// Scope, fail-closed robots, depth. Every proposer's URL passes the same gate.
@@ -360,17 +452,22 @@ impl<'a, F: Fetcher> Engine<'a, F> {
                     .filter(|c| !c.is_empty())
                     .and_then(|c| clock::parse(c).ok());
                 let links = self.read(&current, &response.body, captured);
+                let _ = self.links_of.insert(current.clone(), links.clone());
                 for alias in chain.iter().take(chain.len().saturating_sub(1)) {
                     self.note_alias(alias, &current);
                 }
                 return Ok(links);
             }
             let next = normalize(&response.location);
+            let _ = self.hops.insert(current.clone(), next.clone());
             if chain.contains(&next) || chain.len() > hops {
                 self.skip(&next, "fetch_failed");
                 return Ok(Vec::new());
             }
             if let Some(reason) = self.hop_gate(&next, depth)? {
+                if reason == "beyond_depth" {
+                    self.defer(&next, depth);
+                }
                 // The redirecting source is refused too: its content lies where policy
                 // forbids, so a facet that trusts it is blocked, not merely unanswered.
                 self.skip(&next, reason);
@@ -380,11 +477,13 @@ impl<'a, F: Fetcher> Engine<'a, F> {
                 return Ok(Vec::new());
             }
             if !visited.insert(next.clone()) {
+                // Already fetched: `crawl` re-offers this hop, so a shorter path repairs it.
                 for alias in &chain {
                     self.note_alias(alias, &next);
                 }
                 return Ok(Vec::new());
             }
+            self.admit(&next, depth);
             chain.push(next);
         }
         Ok(Vec::new())
@@ -651,6 +750,9 @@ fn link(line: &str) -> Option<(String, String)> {
 
 /// A discovered link: normalized URL and its anchor text.
 pub type Link = (String, String);
+
+/// A link offered to the frontier at a depth.
+pub type Offer = (String, String, u32);
 
 #[cfg(test)]
 mod tests {

@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORLDS = 300  # [B] zero failures in 300 bounds per-world failure below 1% at 95% [T]
 WORKERS = 4  # [C] parallel engine runs; bounded so the host stays responsive
 MUTANTS = {"substring_quote": "mutant-substring-quote",
+           "no_depth_repair": "mutant-no-depth-repair",
            "redirect_scope_escape": "mutant-redirect-scope-escape"}
 TIMEOUT_S = 120
 # Dummy provider variables for the SMEV-013 witness. Real values are never passed: every
@@ -74,10 +75,13 @@ def require_valid(validator, doc, code):
         raise Fault(code, error.message)
 
 
+ORDER = None  # frontier_order for every run; None keeps the policy default (scent)
+
+
 def run_engine(engine, world, run, work, tag):
     work.mkdir(parents=True)
     (work / "run.json").write_text(json.dumps(run))
-    (work / "policy.json").write_bytes(policy_document(world))
+    (work / "policy.json").write_bytes(policy_document(world, None, ORDER))
     state, log = work / "state", work / "dispatch.log"
     cmd = [str(engine), "run", str(work / "run.json"), "--policy", str(work / "policy.json"),
            "--state-dir", str(state), "--exec", sys.executable,
@@ -125,7 +129,7 @@ def check_evidence(world, report, state, validators):
 
 
 def check_exhaustive(engine, world, verdicts, cost, work, validators):
-    run = run_request(world, cost["http_attempts"], cost["body_bytes"])
+    run = run_request(world, cost["http_attempts"], cost["body_bytes"], order=ORDER)
     report, state, log = run_engine(engine, world, run, work / "full", "exhaustive")
     require_valid(validators["run-report"], report, "report_shape")
     audit_dispatch(world, log, report)
@@ -160,7 +164,7 @@ def check_fractions(engine, world, cost, findable, work):
     found = 0
     for num, den in FRACTIONS:
         budget = cost["http_attempts"] * num // den
-        run = run_request(world, budget, cost["body_bytes"])
+        run = run_request(world, budget, cost["body_bytes"], order=ORDER)
         report, _, log = run_engine(engine, world, run, work / f"f{num}-{den}", "fraction")
         audit_dispatch(world, log, report)
         if report["committed"]["http_attempts"] > budget:
@@ -194,7 +198,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--worlds", type=int, default=WORLDS)
     parser.add_argument("--mutant", choices=sorted(MUTANTS))
+    parser.add_argument("--order", choices=("scent", "discovery", "best_first"))
     args = parser.parse_args()
+    global ORDER  # noqa: PLW0603 - one process, one order
+    ORDER = args.order
     try:
         findable, swept, attempts = check_engine(args.worlds, args.mutant)
     except Fault as fault:
