@@ -137,6 +137,21 @@
       "description": "Frontier order: best_first (default; one pool ranked by score, then depth, with depth repair), scent (baseline within a breadth-first level) or discovery (breadth-first ablation).",
       "default": "best_first"
     },
+    "archives": {
+      "type": "array",
+      "maxItems": 4,
+      "description": "RFC-0002 live archive indexes. A URL at origin + /web/timemap/json/ is read as a Wayback timemap: one snapshot per distinct content digest, carrying the capture interval of its index rows. A snapshot is trusted where its index is a trusted source.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["origin", "index", "max_snapshots"],
+        "properties": {
+          "origin": {"type": "string", "format": "uri"},
+          "index": {"const": "wayback_timemap_json"},
+          "max_snapshots": {"type": "integer", "minimum": 1, "maximum": 64}
+        }
+      }
+    },
     "network": {
       "type": "object",
       "additionalProperties": false,

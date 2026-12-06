@@ -82,3 +82,11 @@ Status: accepted 2026-12-06 with #61 slice 2, at the owner's choice of crate.
 - **Clock:** the crate reads `Instant::now()` directly and offers no clock to inject, so its open-to-half-open decision cannot be recomputed. The kernel journals every denial and replays decisions from the journal; nothing else in the engine depends on the wall clock. An injectable clock upstream would let replay recompute decisions, and let tests move time without sleeping.
 - **Configuration used:** the default policy with the rate-based trip disabled (`min_throughput` = `u64::MAX`), so only `consecutive_failures` opens a circuit. `build_with_policy` (which panics without a policy) is not used.
 
+## Live adapter: flate2 (gzip and deflate)
+
+Status: accepted 2026-12-06 with #61 slice 3.
+
+- **`flate2` =1.1.11** with only the `rust_backend` feature (`miniz_oxide`, pure Rust, no C library). It adds 5 lockfile packages: `flate2`, `miniz_oxide`, `adler2`, `crc32fast` and `simd-adler32`.
+- **Why:** the Wayback Machine replays a capture's original `Content-Encoding`, gzip in most cases, even when the request asks for `identity`, so archived bytes cannot be read without decoding them.
+- **Bound:** decoding reads at most the size cap plus one byte, and a larger body is a fault of that URL, so a compression bomb costs at most the cap. Brotli and other encodings are not decoded, and those bodies count as `fetch_protocol` faults.
+

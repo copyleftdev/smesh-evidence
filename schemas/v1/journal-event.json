@@ -52,7 +52,8 @@
         "signal_sent",
         "envelope_rejected",
         "address_refused",
-        "circuit_denied"
+        "circuit_denied",
+        "archive_indexed"
       ]
     },
     "task_id": {

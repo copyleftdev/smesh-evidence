@@ -194,5 +194,26 @@
   "requirement": "A fault of one live connection (timeout, refused or reset connection, TLS failure or malformed response) ends only that attempt: it is journaled as uncertain with its ticket kept reserved, the URL may be retried within its attempt limit, a URL with no successful attempt blocks its facets with `fetch_uncertain`, and the run goes on to seal by its facets rather than `failed`.",
   "mutation": "fault_ends_run",
   "gate": "S3"
+ },
+ {
+  "id": "SMEV-029",
+  "rfc": "RFC-0002",
+  "requirement": "robots.txt is read fail-closed: a 200 sets its rules, a 404 or 410 (the file does not exist, RFC 9309) sets none, and any other answer, including 401, 403, 429, a 5xx or a network failure, blocks the origin before any other request reaches it.",
+  "mutation": "robots_any_4xx_allows",
+  "gate": "S3"
+ },
+ {
+  "id": "SMEV-030",
+  "rfc": "RFC-0002",
+  "requirement": "A live archive index yields one snapshot candidate per distinct content digest, and evidence from that snapshot carries the capture interval of every index row with that digest, identical captures and revisits included, separate from the time the snapshot was retrieved.",
+  "mutation": "index_interval_ignored",
+  "gate": "S3"
+ },
+ {
+  "id": "SMEV-031",
+  "rfc": "RFC-0002",
+  "requirement": "An archive snapshot is a trusted source for a facet only if the facet's profile names the snapshot itself or the index it came from; a snapshot from any other index never supports the facet.",
+  "mutation": "snapshot_trust_unscoped",
+  "gate": "S3"
  }
 ]

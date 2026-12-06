@@ -57,10 +57,28 @@ pub struct Policy {
     /// One mesh with explicitly assigned roles (RFC-0006). Absent: a single-process run.
     #[serde(default)]
     pub mesh: Option<MeshPolicy>,
+    /// Live archive indexes (RFC-0002, Archives). Absent: none.
+    #[serde(default)]
+    pub archives: Vec<ArchivePolicy>,
     /// Live-fetch address policy (RFC-0002 step 3). Absent: no exemptions.
     #[serde(default)]
     pub network: Option<NetworkPolicy>,
 }
+
+/// An archive whose index pages the kernel reads as snapshot lists.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ArchivePolicy {
+    /// The archive's origin; it must be in the run's allowlist.
+    pub origin: String,
+    /// Index format: `wayback_timemap_json`.
+    pub index: String,
+    /// Most snapshots one index yields (the latest first captures).
+    pub max_snapshots: u32,
+}
+
+/// Most archives in one policy: an input bound, not tuned ([C]).
+pub const MAX_ARCHIVES: usize = 4;
 
 /// Exact CIDR blocks exempted from the special-purpose refusal, in the policy digest.
 #[derive(Debug, Clone, Deserialize)]
@@ -222,7 +240,24 @@ impl Policy {
         policy.validate(run)?;
         let _ = policy.exemptions()?;
         policy.validate_step5()?;
+        policy.validate_archives(run)?;
         Ok(policy)
+    }
+
+    fn validate_archives(&self, run: &RunRequest) -> Result<()> {
+        let ok = self.archives.len() <= MAX_ARCHIVES
+            && self.archives.iter().all(|a| {
+                a.index == "wayback_timemap_json"
+                    && (1..=crate::archive::MAX_SNAPSHOTS).contains(&a.max_snapshots)
+                    && run.allowed_origins.contains(&a.origin)
+            });
+        if !ok {
+            return fail(
+                "policy_invalid",
+                "archives: unknown index, bound or origin out of scope",
+            );
+        }
+        Ok(())
     }
 
     fn validate_step5(&self) -> Result<()> {

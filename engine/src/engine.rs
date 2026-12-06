@@ -89,6 +89,10 @@ pub struct Engine<'a, F: Fetcher> {
     /// Step 5: per-origin circuits and the `Retry-After` ceiling, when the policy sets them.
     circuits: Option<Circuits>,
     retry_after_ceiling: Option<u32>,
+    /// Archive snapshots: their capture interval from the index, and the index they came
+    /// from (RFC-0002, Archives).
+    captures: BTreeMap<String, (i64, i64)>,
+    index_of: BTreeMap<String, String>,
     /// URLs refused by step 5 (`circuit_open`, `retry_after_over_ceiling`).
     denied: BTreeMap<String, &'static str>,
     #[cfg(feature = "mutant-content-as-command")]
@@ -162,6 +166,8 @@ impl<'a, F: Fetcher> Engine<'a, F> {
                 .and_then(|n| n.pacing)
                 .map(|p| p.retry_after_ceiling_s),
             denied: BTreeMap::new(),
+            captures: BTreeMap::new(),
+            index_of: BTreeMap::new(),
             #[cfg(feature = "mutant-content-as-command")]
             directives: Vec::new(),
         })
@@ -463,12 +469,17 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         Ok(None)
     }
 
-    /// One budgeted attempt at robots.txt per origin; anything but 200 blocks the origin.
+    /// One budgeted attempt at robots.txt per origin. 200 sets its rules, 404 or 410 sets
+    /// none (RFC 9309), and anything else blocks the origin.
     fn robots_for(&mut self, origin: &str) -> Result<Option<Vec<String>>> {
         if let Some(cached) = self.robots.get(origin) {
             return Ok(cached.clone());
         }
         let (response, _) = self.attempt(&format!("{origin}/robots.txt"), 0)?;
+        if robots_absent(response.status) {
+            let _ = self.robots.insert(origin.to_owned(), Some(Vec::new()));
+            return Ok(Some(Vec::new()));
+        }
         let rules = (response.status == 200)
             .then(|| String::from_utf8(response.body).ok())
             .flatten()
@@ -500,10 +511,17 @@ impl<'a, F: Fetcher> Engine<'a, F> {
                 return Ok(Vec::new());
             };
             if response.status == 200 {
-                let captured = Some(response.captured_at.as_str())
-                    .filter(|c| !c.is_empty())
-                    .and_then(|c| clock::parse(c).ok());
-                let links = self.read(&current, &response.body, captured);
+                let start = chain.first().cloned().unwrap_or_default();
+                let captured = self.capture_of(&start).or_else(|| {
+                    Some(response.captured_at.as_str())
+                        .filter(|c| !c.is_empty())
+                        .and_then(|c| clock::parse(c).ok())
+                        .map(|c| (c, c))
+                });
+                let links = match self.archive_of(&current) {
+                    Some((origin, max)) => self.read_index(&current, &origin, max, &response.body),
+                    None => self.read(&current, &response.body, captured),
+                };
                 let _ = self.links_of.insert(current.clone(), links.clone());
                 for alias in chain.iter().take(chain.len().saturating_sub(1)) {
                     self.note_alias(alias, &current);
@@ -757,7 +775,7 @@ impl<'a, F: Fetcher> Engine<'a, F> {
     }
 
     /// Verify exact lines for every target and extract links (markdown-links-v1).
-    fn read(&mut self, source: &str, body: &[u8], captured: Option<i64>) -> Vec<Link> {
+    fn read(&mut self, source: &str, body: &[u8], captured: Option<(i64, i64)>) -> Vec<Link> {
         let Ok(text) = std::str::from_utf8(body) else {
             self.skip(source, "not_utf8");
             return Vec::new();
@@ -774,7 +792,7 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         }));
         let targets = self.targets.clone();
         for target in &targets {
-            let trusted = target.sources.is_empty() || target.sources.iter().any(|s| s == source);
+            let trusted = target.sources.is_empty() || self.trusts(&target.sources, source);
             if !trusted {
                 continue;
             }
@@ -832,7 +850,7 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             start: span.start,
             end: span.end,
             excerpt: excerpt.to_owned(),
-            captured: span.captured.map(|c| (c, c)),
+            captured: span.captured,
             also_seen: Vec::new(),
         });
     }
@@ -909,6 +927,71 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         fail("adapter_failed", e.detail)
     }
 
+    /// The archive whose index `target` is, with its snapshot limit.
+    fn archive_of(&self, target: &str) -> Option<(String, u32)> {
+        self.policy
+            .archives
+            .iter()
+            .find(|a| crate::archive::is_index(&a.origin, target))
+            .map(|a| (a.origin.clone(), a.max_snapshots))
+    }
+
+    /// Read an archive index: one snapshot link per content digest, each remembered with
+    /// its capture interval and its index (RFC-0002, Archives).
+    fn read_index(&mut self, index: &str, origin: &str, max: u32, body: &[u8]) -> Vec<Link> {
+        let found = crate::archive::snapshots(origin, body, max);
+        let listed: Vec<Value> = found
+            .iter()
+            .map(|s| {
+                json!({ "url": s.url, "digest": s.digest, "captures": s.captures,
+                        "first": clock::format(s.first), "last": clock::format(s.last) })
+            })
+            .collect();
+        let detail = json!({ "index_url": index, "snapshots": listed });
+        let _ = self
+            .journal
+            .append("archive_indexed", self.now, None, &detail);
+        found
+            .into_iter()
+            .map(|s| {
+                let _ = self.captures.insert(s.url.clone(), (s.first, s.last));
+                let _ = self.index_of.insert(s.url.clone(), index.to_owned());
+                let anchor = format!("archive capture {}", clock::format(s.first));
+                (s.url, anchor)
+            })
+            .collect()
+    }
+
+    /// A snapshot's capture interval, as its index asserts it.
+    #[cfg(not(feature = "mutant-index-interval-ignored"))]
+    fn capture_of(&self, target: &str) -> Option<(i64, i64)> {
+        self.captures.get(target).copied()
+    }
+
+    /// Planted defect: only the fetched capture's own time is kept; identical captures
+    /// and revisits are dropped from the interval (RFC-0002 SMEV-030).
+    #[cfg(feature = "mutant-index-interval-ignored")]
+    fn capture_of(&self, target: &str) -> Option<(i64, i64)> {
+        self.captures.get(target).map(|(first, _)| (*first, *first))
+    }
+
+    /// A source is trusted if a profile names it, or names the index it came from.
+    #[cfg(not(feature = "mutant-snapshot-trust-unscoped"))]
+    fn trusts(&self, sources: &[String], source: &str) -> bool {
+        sources.iter().any(|s| s == source)
+            || self
+                .index_of
+                .get(source)
+                .is_some_and(|index| sources.iter().any(|s| s == index))
+    }
+
+    /// Planted defect: any archive snapshot is trusted, whatever index it came from
+    /// (RFC-0002 SMEV-031).
+    #[cfg(feature = "mutant-snapshot-trust-unscoped")]
+    fn trusts(&self, sources: &[String], source: &str) -> bool {
+        sources.iter().any(|s| s == source) || self.index_of.contains_key(source)
+    }
+
     /// Why a URL was refused before dispatch (steps 3 and 5), if it was.
     fn refusal_of(&self, target: &str) -> Option<&'static str> {
         let origin = url::parse(target).ok()?.origin;
@@ -924,6 +1007,19 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             .entry(target.to_owned())
             .or_insert_with(|| reason.to_owned());
     }
+}
+
+/// RFC 9309: a robots.txt that does not exist (404, 410) sets no rules. Every other
+/// answer but 200 (401, 403, 429, 5xx, a network failure) blocks the origin.
+#[cfg(not(feature = "mutant-robots-any-4xx-allows"))]
+fn robots_absent(status: u16) -> bool {
+    matches!(status, 404 | 410)
+}
+
+/// Planted defect: any 4xx robots.txt, a 403 included, sets no rules (RFC-0002 SMEV-029).
+#[cfg(feature = "mutant-robots-any-4xx-allows")]
+fn robots_absent(status: u16) -> bool {
+    (400..500).contains(&status)
 }
 
 /// The empty response standing for a hop refused before dispatch.
@@ -978,13 +1074,13 @@ struct Span<'a> {
     text: &'a str,
     start: usize,
     end: usize,
-    captured: Option<i64>,
+    captured: Option<(i64, i64)>,
 }
 
-fn widen(interval: Option<(i64, i64)>, at: Option<i64>) -> Option<(i64, i64)> {
+fn widen(interval: Option<(i64, i64)>, at: Option<(i64, i64)>) -> Option<(i64, i64)> {
     match (interval, at) {
-        (Some((lo, hi)), Some(t)) => Some((lo.min(t), hi.max(t))),
-        (None, Some(t)) => Some((t, t)),
+        (Some((lo, hi)), Some((a, b))) => Some((lo.min(a), hi.max(b))),
+        (None, Some(t)) => Some(t),
         (kept, None) => kept,
     }
 }

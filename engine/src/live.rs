@@ -239,6 +239,8 @@ struct Head {
     chunked: bool,
     location: String,
     retry_after: u32,
+    /// `Content-Encoding`, lowercased; empty when absent.
+    encoding: String,
 }
 
 fn exchange<S: Read + Write>(
@@ -276,9 +278,15 @@ fn exchange<S: Read + Write>(
         }
         body
     };
-    let declared = match (head.chunked, head.length) {
+    let encoded = !matches!(head.encoding.as_str(), "" | "identity");
+    let declared = match (head.chunked || encoded, head.length) {
         (false, Some(length)) => i64::try_from(length).unwrap_or(i64::MAX),
         _ => -1,
+    };
+    let body = if encoded && !body.is_empty() {
+        decode(&head.encoding, &body, cap)?
+    } else {
+        body
     };
     Ok(Response {
         status: head.status,
@@ -288,6 +296,29 @@ fn exchange<S: Read + Write>(
         declared,
         captured_at: String::new(),
     })
+}
+
+/// Decode a `gzip` or `deflate` body, never past the size cap: RFC-0002 reserves and
+/// bounds the decoded size, so an archive's replayed compression (Wayback serves the
+/// original encoding even when asked for `identity`) is read, and a body that inflates
+/// past the cap is a fault of this URL. Any other encoding cannot be read.
+fn decode(encoding: &str, body: &[u8], cap: u64) -> Result<Vec<u8>> {
+    let limit = cap.saturating_add(1);
+    let mut out = Vec::new();
+    let read = match encoding {
+        "gzip" | "x-gzip" => flate2::read::GzDecoder::new(body)
+            .take(limit)
+            .read_to_end(&mut out),
+        "deflate" => flate2::read::ZlibDecoder::new(body)
+            .take(limit)
+            .read_to_end(&mut out),
+        other => return fail("fetch_protocol", format!("content-encoding {other}")),
+    };
+    let read = read.or_else(|e| fail("fetch_protocol", format!("{encoding}: {e}")))?;
+    if u64::try_from(read).unwrap_or(u64::MAX) > cap {
+        return fail("fetch_protocol", "decoded body over the size cap");
+    }
+    Ok(out)
 }
 
 fn read_line<R: BufRead>(reader: &mut R, budget: &mut u64) -> Result<String> {
@@ -335,6 +366,7 @@ fn read_head<R: BufRead>(reader: &mut R) -> Result<Head> {
             }
             "transfer-encoding" => head.chunked = value.to_ascii_lowercase().contains("chunked"),
             "location" => value.clone_into(&mut head.location),
+            "content-encoding" => head.encoding = value.to_ascii_lowercase(),
             "retry-after" => head.retry_after = value.parse().unwrap_or(0),
             _ => {}
         }
@@ -471,6 +503,29 @@ mod tests {
             10,
         );
         assert_eq!(conflict.map_err(|e| e.code).err(), Some("fetch_protocol"));
+    }
+
+    #[test]
+    fn gzip_bodies_are_decoded_within_the_cap() {
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let _ = gz.write_all(&[b'a'; 64]);
+        let packed = gz.finish().unwrap_or_default();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n",
+            packed.len()
+        );
+        let raw: Vec<u8> = [head.as_bytes(), &packed].concat();
+        let target = url::parse("http://h.example/a").ok();
+        let fetch = |cap| {
+            let mut duplex = Duplex(std::io::Cursor::new(raw.clone()), Vec::new());
+            target
+                .as_ref()
+                .map(|t| exchange(&mut duplex, "GET / HTTP/1.1\r\n\r\n", t, cap))
+        };
+        let ok = fetch(64).and_then(Result::ok);
+        assert_eq!(ok.map(|r| (r.body.len(), r.declared)), Some((64, -1)));
+        let bomb = fetch(63).and_then(Result::err).map(|e| e.code);
+        assert_eq!(bomb, Some("fetch_protocol"));
     }
 
     #[test]
