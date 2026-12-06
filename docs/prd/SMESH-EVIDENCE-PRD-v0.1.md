@@ -96,7 +96,7 @@ Autonomous vulnerability discovery, unauthorized access, authentication bypass, 
 
 ## Research decision
 
-Before any held-out run, freeze the corpus, the facet and authority rubric, the split between tuning and holdout (deduplicated by origin family), the endpoints and the margins. Compare four arms on matched inputs, root caps, cutoffs, cache policy and seeded fault schedules:
+The canary gym ([RFC-0008](../rfcs/RFC-0008.md)) is the ground-truth corpus: fresh canaries, seeded chaos and an oracle for every world. Public text supplements it, but cannot replace it. Before any held-out run, freeze the corpus, the facet and authority rubric, the split between tuning and holdout (deduplicated by origin family), the endpoints and the margins. Compare four arms on matched inputs, root caps, cutoffs, cache policy and seeded fault schedules:
 
 - A: the original SMESH Crawler, deterministic;
 - B: SMESH Evidence, one mesh, deterministic routing;

@@ -11,13 +11,13 @@ Every milestone exit needs its own evidence. A green `make check` covers only th
 - **S5** checks concurrent authority: races, crash points and interleavings, explored exhaustively for small bounds.
 - **S6** plants defects: every designated mutation must be killed with its named diagnostic.
 
-`make check` runs S1 and S2 today. It also recomputes the M0 fixtures (the fixture half of SMEV-007) and runs failing controls for each check. Every other requirement is specified but not yet qualified. Each one gets a qualification issue, and is qualified by adding its witness, clean control and mutation to `make check`.
+`make check` runs S1 and S2 today, and runs the canary gym corpus (RFC-0008), which qualifies SMEV-014 to SMEV-017 against the reference crawl. It also recomputes the M0 fixtures (the fixture half of SMEV-007) and runs failing controls for each check. Every other requirement is specified but not yet qualified. Each one gets a qualification issue, and is qualified by adding its witness, clean control and mutation to `make check`.
 
 ## Exits
 
 | Milestone | Build | Exit evidence | Requirements |
 |---|---|---|---|
-| M0 | Single-process Rust runner, scripted fixture adapters, deterministic frontier, immutable artifacts and journal, verifier, sealed report, CLI | One task succeeds end to end; partial and blocked are distinct; offline replay matches; no network or credentials | SMEV-001, SMEV-002, SMEV-003, SMEV-004, SMEV-005, SMEV-006, SMEV-007, SMEV-008, SMEV-009, SMEV-013 |
+| M0 | Single-process Rust runner, scripted fixture adapters, deterministic frontier, immutable artifacts and journal, verifier, sealed report, CLI | One task succeeds end to end; partial and blocked are distinct; offline replay matches; no network or credentials; the engine replaces the reference crawl on the canary gym corpus and meets SMEV-017 | SMEV-001, SMEV-002, SMEV-003, SMEV-004, SMEV-005, SMEV-006, SMEV-007, SMEV-008, SMEV-009, SMEV-013, SMEV-014, SMEV-015, SMEV-016, SMEV-017 |
 | M1 | Router port, deterministic shortlist, fake Jev adapter with fallback, journaled observations | Every candidate is admitted deterministically; unknown candidate, quota, stale slate and timeout all fall back; held-out routing comparison on identical inputs | SMEV-010 |
 | M2 | One mesh, explicitly dispatched live and archive roles, local A2A/QUIC adapters | Signed, replay-protected admission; stale worker fenced; both required branches recorded even if one misses diffusion; no root cap exceeded | SMEV-011, SMEV-012 |
 | M3 | Second mesh with an independent failure boundary, leased tickets, controlled reconnect | Crash and partition suite on the same root budget; honest failure when a required branch is lost; beats the one-mesh gate before becoming default | SMEV-005, SMEV-006, SMEV-012 (cross-mesh) |
@@ -44,6 +44,17 @@ The draft's fifteen required cases map to the requirements as follows. Cases mar
 | F13 | Disputed evidence corrected; supersede before seal; reject after seal | RFC-0004 corrections; covered by SMEV-001 witness |
 | F14 | Two roots share a local corpus; no cross-root mixing; missing artifact fails replay | RFC-0001 replay; covered by SMEV-001 witness |
 | F15 | Positive withdrawal vs plain missing source | SMEV-002 |
+
+## Canary gym cases
+
+| Case | Scenario | Requirement |
+|---|---|---|
+| G01 | Two runs, two nonces: no canary ID repeats | SMEV-014 |
+| G02 | Same nonce rebuilt: identical world and chaos transcript | SMEV-015 |
+| G03 | Intent, oracle and crawl agree on every canary; exhaustive cost matches exactly | SMEV-016 |
+| G04 | Injection, quoted and near-miss decoys on read pages; none accepted at any budget | SMEV-017 |
+| G05 | Wide, deep and mixed shapes each reported separately | SMEV-016 |
+| G06 | Fractional budgets: no overspend, no false find; recall reported | SMEV-017 |
 
 ## Simulation and model checking
 

@@ -21,6 +21,11 @@ If a number has no source, the gate is made binary, the parameter is swept, or t
 | Router admission threshold | RFC-0005 | [C] | Frozen per run, recorded in the policy digest; swept in M1 |
 | Jev confidence floor | RFC-0005 | [C] | Frozen per run; raw confidence is not assumed calibrated |
 | Artifact retention, 30 days | PRD | [C] | Operator setting |
+| 300 gym worlds per nonce, two nonces | RFC-0008 gate | [B] [T] | Zero failures in 300 worlds bounds the per-world failure rate below 1% at 95% confidence: agent-calc evaluates (99/100)^300 exactly as 0.04904 < 0.05 |
+| Gym shapes: wide 6–12 by depth 1–2, deep 1–2 by 5–8, mixed 2–4 by 3–4; 400 pages per origin | RFC-0008 generator | [C] | Generator knobs; they set coverage, not pass marks |
+| Gym chaos rates: 30% cross-link, 15% recoverable chaos per page | RFC-0008 generator | [C] | Generator knobs |
+| 3 attempts per URL | RFC-0008 policy | [C] | Recorded in the gym policy digest |
+| Budget fractions 1/4, 1/2, 3/4 | RFC-0008 sweep | [C] | Swept and reported; no recall threshold is gated |
 
 ## Promotion margins (open)
 
