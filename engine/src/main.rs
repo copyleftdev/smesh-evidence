@@ -1,6 +1,7 @@
 //! CLI. One machine-readable result on stdout; diagnostics on stderr.
 //!
-//!   smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR --exec PROGRAM [ARGS...]
+//!   smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR
+//!       [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...]
 //!   smesh-evidence replay --state-dir DIR
 
 use std::path::PathBuf;
@@ -10,10 +11,11 @@ use smesh_evidence::adapter::ExecFetcher;
 use smesh_evidence::error::{Error, Result, fail};
 use smesh_evidence::policy::Policy;
 use smesh_evidence::request::RunRequest;
+use smesh_evidence::router::{ExecProvider, RouteProvider};
 use smesh_evidence::state::{execute, persist, read_bounded, replay};
 
 const USAGE: &str = "usage: smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR \
-                     --exec PROGRAM [ARGS...] | replay --state-dir DIR";
+                     [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...] | replay --state-dir DIR";
 
 fn flag(args: &[String], name: &str) -> Result<String> {
     let at = args
@@ -41,6 +43,31 @@ fn require_credentials() -> Result<()> {
     Ok(())
 }
 
+/// `--router "PROGRAM ARGS"` (before `--exec`): a provider for close calls. The command
+/// is split on whitespace. It needs a `router` section in the policy.
+fn router_provider(
+    args: &[String],
+    exec_at: usize,
+    policy: &Policy,
+) -> Result<Option<Box<dyn RouteProvider>>> {
+    let Some(at) = args
+        .get(..exec_at)
+        .and_then(|a| a.iter().position(|x| x == "--router"))
+    else {
+        return Ok(None);
+    };
+    let command = args
+        .get(at.saturating_add(1))
+        .ok_or_else(|| Error::new("usage", USAGE))?;
+    let settings = policy
+        .router
+        .ok_or_else(|| Error::new("policy_invalid", "--router needs a router policy"))?;
+    Ok(Some(Box::new(ExecProvider::spawn(
+        command,
+        settings.timeout_ms,
+    )?)))
+}
+
 fn run(args: &[String]) -> Result<String> {
     require_credentials()?;
     let run_path = PathBuf::from(args.first().ok_or_else(|| Error::new("usage", USAGE))?);
@@ -59,7 +86,8 @@ fn run(args: &[String]) -> Result<String> {
     let request = RunRequest::from_json(&run_bytes)?;
     let policy = Policy::load(&policy_bytes, &request)?;
     let fetcher = ExecFetcher::spawn(program, program_args)?;
-    let (sealed, artifacts) = execute(&request, &policy, fetcher)?;
+    let provider = router_provider(args, exec_at, &policy)?;
+    let (sealed, artifacts) = execute(&request, &policy, fetcher, provider)?;
     persist(&state, &run_bytes, &policy_bytes, &sealed, &artifacts)?;
     Ok(sealed.report)
 }

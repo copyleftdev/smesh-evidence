@@ -13,6 +13,7 @@ use crate::clock;
 use crate::engine::ADAPTER_FAULTS;
 use crate::error::{Error, Result, add, fail};
 use crate::policy::sha256_hex;
+use crate::router::{Consultation, Outcome, ReplayProvider, RouteProvider, error_kind};
 
 pub const MAX_EVENTS: u64 = 2_000_000;
 
@@ -189,6 +190,47 @@ fn uncertain(detail: &Value) -> Result<((String, u32), &'static str)> {
     let attempt = u32::try_from(field_u64(detail, "attempt")?)
         .or_else(|e| fail("journal_invalid", e.to_string()))?;
     Ok(((url.to_owned(), attempt), code))
+}
+
+/// Journaled provider consultations, keyed by slate. `None` when the run consulted none,
+/// so replay never invents a provider the original run did not use.
+pub fn replay_provider(journal: &str) -> Result<Option<Box<dyn RouteProvider>>> {
+    let mut replay = ReplayProvider::default();
+    for line in journal
+        .lines()
+        .take(usize::try_from(MAX_EVENTS).unwrap_or(usize::MAX))
+    {
+        let record: Value =
+            serde_json::from_str(line).or_else(|e| fail("journal_invalid", e.to_string()))?;
+        let kind = record
+            .get("event")
+            .and_then(|e| e.get("kind"))
+            .and_then(Value::as_str);
+        if kind != Some("route_chosen") {
+            continue;
+        }
+        let detail = record.get("detail").unwrap_or(&Value::Null);
+        let slate = detail
+            .get("slate_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let outcome = match detail.get("error").and_then(Value::as_str) {
+            Some(kind) => Outcome::Error(error_kind(kind)),
+            None => Outcome::Answer(detail.get("output").cloned().unwrap_or(Value::Null)),
+        };
+        let latency_ms = field_u64(detail, "latency_ms")?;
+        let _ = replay.recorded.insert(
+            slate.to_owned(),
+            Consultation {
+                outcome,
+                latency_ms,
+            },
+        );
+    }
+    if replay.recorded.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(Box::new(replay)))
 }
 
 fn field_u64(detail: &Value, name: &'static str) -> Result<u64> {

@@ -18,8 +18,12 @@ If a number has no source, the gate is made binary, the parameter is swept, or t
 | 5 redirect hops | RFC-0002 default | [P] | SMESH Crawler `b2a5b97` default |
 | 2 active specialists, 1 delegation hop | PRD topology | [C] | Starting configuration once M3 is enabled; not a performance claim |
 | Schema ceilings (for example `crawl_depth ≤ 64`, `delegation_depth ≤ 8`) | schemas/v1 | [C] | Input bounds for safety, one explicit limit on every input; not tuned |
-| Router admission threshold | RFC-0005 | [C] | Frozen per run, recorded in the policy digest; swept in M1 |
-| Jev confidence floor | RFC-0005 | [C] | Frozen per run; raw confidence is not assumed calibrated |
+| Router consultation margin, 0 (consult only on a tied top score) | RFC-0005, `router.margin` | [C] | Frozen per run in the policy digest; to be swept on the tuning split |
+| Router shortlist, 8 candidates | RFC-0005, `router.shortlist` | [C] | Bounds what a provider sees; to be swept |
+| Jev confidence floor, 0.5 | RFC-0005, `router.confidence_floor` | [C] | Frozen per run; raw confidence is not assumed calibrated |
+| Router timeout, 200 ms | RFC-0005, `router.timeout_ms` | [C] | Wall-clock wait per consultation in the witness; an operator setting for live providers |
+| Router witness, 12 gym worlds | `tools/router_check.py` | [B] | A wall-clock budget; the witness also requires every failure class to occur at least once |
+| Minimum scent token length, 3 characters | `engine/src/router.rs` | [C] | Drops most function words; baseline feature, not a gate |
 | Artifact retention, 30 days | PRD | [C] | Operator setting |
 | 300 gym worlds per nonce, two nonces | RFC-0008 gate | [B] [T] | Zero failures in 300 worlds bounds the per-world failure rate below 1% at 95% confidence: agent-calc evaluates (99/100)^300 exactly as 0.04904 < 0.05 |
 | Gym shapes: wide 6–12 by depth 1–2, deep 1–2 by 5–8, mixed 2–4 by 3–4; 400 pages per origin | RFC-0008 generator | [C] | Generator knobs; they set coverage, not pass marks |

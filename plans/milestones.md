@@ -51,6 +51,17 @@ Every fixture scenario is now also audited for off-allowlist dispatch and for a 
 
 Every requirement on M0's exit list (SMEV-001 to SMEV-009 and SMEV-013 to SMEV-017) now has a witness in `make check`, and its designated mutant is killed. The router-suggestion half of SMEV-003 moves to M1 with the router.
 
+## M1 progress
+
+Slice 1 adds the router port:
+
+- **Frontier:** the engine keeps it level by level, and a deterministic baseline orders each level by anchor scent against unmet facets' distinctive question words. Ties break by discovery ordinal.
+- **Recall:** with topics in the gym questions, mean recall over the 1/4, 1/2 and 3/4 budget fractions rose from 38.6% to 64.0%. Exhaustive cost is unchanged.
+- **Provider port:** on close calls the engine can consult an exec provider (`--router`), with a wall-clock timeout, a model-attempt charge, a `route_chosen` journal record and replay from the journal.
+- **SMEV-010:** qualified by `tools/router_check.py`, which kills `arbitrary_candidate`.
+
+Still open for M1: the held-out routing comparison on identical inputs.
+
 ## Exits
 
 | Milestone | Build | Exit evidence | Requirements |
