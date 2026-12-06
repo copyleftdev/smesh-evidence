@@ -42,6 +42,7 @@
         "operation_settled",
         "operation_uncertain",
         "route_chosen",
+        "route_requested",
         "task_offered",
         "task_accepted",
         "task_closed",

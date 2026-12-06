@@ -8,26 +8,32 @@
 //!   smesh-evidence worker ... (see worker.rs)
 //!   smesh-evidence quic-bridge -- WORKER... (see quic.rs)
 //!   smesh-evidence a2a-bridge [--protocol-version V] -- WORKER... (see a2a.rs)
+//!   smesh-evidence resume --state-dir DIR [--router 'PROGRAM ARGS']
+//!       (--exec PROGRAM [ARGS...] | --live [--hosts HOSTS.json] [--ca CA.pem])
 //!   smesh-evidence replay --state-dir DIR
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use smesh_evidence::adapter::ExecFetcher;
+use smesh_evidence::adapter::{ExecFetcher, Fetcher};
 use smesh_evidence::envelope_cli;
 use smesh_evidence::error::{Error, Result, fail};
 use smesh_evidence::live::{LiveFetcher, Resolver};
 use smesh_evidence::mesh::ExecMesh;
 use smesh_evidence::policy::Policy;
 use smesh_evidence::request::RunRequest;
+use smesh_evidence::resume::{ResumeFetcher, ResumeProvider};
 use smesh_evidence::router::{ExecProvider, RouteProvider};
-use smesh_evidence::state::{execute, execute_mesh, persist, read_bounded, replay};
+use smesh_evidence::state::{
+    Durable, execute, execute_mesh, finish, load_artifacts, prepare, read_bounded, reopen, replay,
+};
 use smesh_evidence::{a2a, quic, worker};
 
 const USAGE: &str = "usage: smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR \
                      [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...] | run ... --live [--hosts F] [--ca F] | \
                      run ... --mesh MESH.json | \
-                     worker ... | replay --state-dir DIR | envelope sign|verify ...";
+                     worker ... | resume --state-dir DIR [--router ..] --exec ..|--live .. | \
+                     replay --state-dir DIR | envelope sign|verify ...";
 
 fn flag(args: &[String], name: &str) -> Result<String> {
     let at = args
@@ -83,18 +89,97 @@ fn router_provider(
 fn run(args: &[String]) -> Result<String> {
     require_credentials()?;
     let run_path = PathBuf::from(args.first().ok_or_else(|| Error::new("usage", USAGE))?);
-    let policy_path = PathBuf::from(flag(args, "--policy")?);
     let state = PathBuf::from(flag(args, "--state-dir")?);
+    let run_bytes = read_bounded(&run_path)?;
+    let policy_bytes = read_bounded(&PathBuf::from(flag(args, "--policy")?))?;
+    let request = RunRequest::from_json(&run_bytes)?;
+    let policy = Policy::load(&policy_bytes, &request)?;
     if args.iter().any(|a| a == "--mesh") {
-        return run_mesh(
-            &run_path,
-            &policy_path,
-            &state,
-            &PathBuf::from(flag(args, "--mesh")?),
+        if policy.mesh.is_none() {
+            return fail("policy_invalid", "--mesh needs a mesh policy");
+        }
+        let mut mesh = ExecMesh::load(&PathBuf::from(flag(args, "--mesh")?))?;
+        prepare(&state, &run_bytes, &policy_bytes)?;
+        let durable = Durable {
+            dir: &state,
+            prefix: Vec::new(),
+        };
+        let (sealed, _) = execute_mesh(&request, &policy, &mut mesh, Some(durable))?;
+        drop(mesh);
+        finish(&state, &sealed)?;
+        return Ok(sealed.report);
+    }
+    let start = Start {
+        request: &request,
+        policy: &policy,
+        state: &state,
+    };
+    drive(
+        args,
+        &start,
+        || prepare(&state, &run_bytes, &policy_bytes),
+        Vec::new(),
+    )
+}
+
+/// `resume --state-dir DIR [--router 'PROGRAM ARGS'] (--exec PROGRAM [ARGS...] | --live
+/// [--hosts F] [--ca F])`: continue a crashed run from its journal, with the same adapter.
+fn resume(args: &[String]) -> Result<String> {
+    require_credentials()?;
+    let state = PathBuf::from(flag(args, "--state-dir")?);
+    let (run_bytes, policy_bytes, prefix) = reopen(&state)?;
+    let request = RunRequest::from_json(&run_bytes)?;
+    let policy = Policy::load(&policy_bytes, &request)?;
+    if policy.mesh.is_some() {
+        return fail(
+            "resume_unsupported",
+            "a mesh coordinator does not resume yet",
         );
     }
+    let start = Start {
+        request: &request,
+        policy: &policy,
+        state: &state,
+    };
+    drive(args, &start, || Ok(()), prefix)
+}
+
+/// A run's validated inputs and state directory.
+struct Start<'a> {
+    request: &'a RunRequest,
+    policy: &'a Policy,
+    state: &'a std::path::Path,
+}
+
+/// Start the adapter the arguments name, then run (or resume) on it. `ready` creates the
+/// state directory once the adapter has started.
+fn drive(
+    args: &[String],
+    start: &Start<'_>,
+    ready: impl FnOnce() -> Result<()>,
+    prefix: Vec<String>,
+) -> Result<String> {
     if args.iter().any(|a| a == "--live") {
-        return run_live(args, &run_path, &policy_path, &state);
+        if start.policy.mesh.is_some() {
+            return fail("usage", "--live is for single-process runs");
+        }
+        let resolver = match flag(args, "--hosts") {
+            Ok(path) => Resolver::hosts(&PathBuf::from(path))?,
+            Err(_) => Resolver::System,
+        };
+        let ca = flag(args, "--ca").ok().map(PathBuf::from);
+        let (pacing, _, timeouts) = start.policy.live()?;
+        let ms = std::time::Duration::from_millis;
+        let fetcher = LiveFetcher::new(
+            resolver,
+            start.policy.size_cap_bytes,
+            ca.as_deref(),
+            ms(pacing.min_interval_ms),
+            (ms(timeouts.connect_ms), ms(timeouts.io_ms)),
+        )?;
+        let provider = router_provider(args, args.len(), start.policy)?;
+        ready()?;
+        return go(start, fetcher, provider, prefix);
     }
     let exec_at = args
         .iter()
@@ -104,71 +189,48 @@ fn run(args: &[String]) -> Result<String> {
     let Some((program, program_args)) = command.split_first() else {
         return fail("usage", USAGE);
     };
-    let run_bytes = read_bounded(&run_path)?;
-    let policy_bytes = read_bounded(&policy_path)?;
-    let request = RunRequest::from_json(&run_bytes)?;
-    let policy = Policy::load(&policy_bytes, &request)?;
     let fetcher = ExecFetcher::spawn(program, program_args)?;
-    let provider = router_provider(args, exec_at, &policy)?;
-    let (sealed, artifacts) = execute(&request, &policy, fetcher, provider)?;
-    persist(&state, &run_bytes, &policy_bytes, &sealed, &artifacts)?;
-    Ok(sealed.report)
+    let provider = router_provider(args, exec_at, start.policy)?;
+    ready()?;
+    go(start, fetcher, provider, prefix)
 }
 
-/// A live run: the built-in HTTP(S) adapter, every hop resolved, judged and pinned by the
-/// kernel (RFC-0002 step 3). `--hosts` replaces the system resolver with a fixed file and
-/// `--ca` adds a trust anchor; both exist for local witnesses.
-fn run_live(
-    args: &[String],
-    run_path: &std::path::Path,
-    policy_path: &std::path::Path,
-    state: &std::path::Path,
+/// Run with a write-ahead journal. A resumed run answers from its journal's lines first.
+fn go<F: Fetcher>(
+    start: &Start<'_>,
+    fetcher: F,
+    provider: Option<Box<dyn RouteProvider>>,
+    prefix: Vec<String>,
 ) -> Result<String> {
-    let run_bytes = read_bounded(run_path)?;
-    let policy_bytes = read_bounded(policy_path)?;
-    let request = RunRequest::from_json(&run_bytes)?;
-    let policy = Policy::load(&policy_bytes, &request)?;
-    if policy.mesh.is_some() {
-        return fail("usage", "--live is for single-process runs");
-    }
-    let resolver = match flag(args, "--hosts") {
-        Ok(path) => Resolver::hosts(&PathBuf::from(path))?,
-        Err(_) => Resolver::System,
+    let (sealed, _) = if prefix.is_empty() {
+        let durable = Durable {
+            dir: start.state,
+            prefix,
+        };
+        execute(
+            start.request,
+            start.policy,
+            fetcher,
+            provider,
+            Some(durable),
+        )?
+    } else {
+        let artifacts = load_artifacts(&start.state.join("artifacts"))?;
+        let fetcher = ResumeFetcher::new(&prefix, &artifacts, fetcher)?;
+        let provider = ResumeProvider::wrap(&prefix, provider)?;
+        let durable = Durable {
+            dir: start.state,
+            prefix,
+        };
+        execute(
+            start.request,
+            start.policy,
+            fetcher,
+            provider,
+            Some(durable),
+        )?
     };
-    let ca = flag(args, "--ca").ok().map(PathBuf::from);
-    let (pacing, _, timeouts) = policy.live()?;
-    let ms = std::time::Duration::from_millis;
-    let fetcher = LiveFetcher::new(
-        resolver,
-        policy.size_cap_bytes,
-        ca.as_deref(),
-        ms(pacing.min_interval_ms),
-        (ms(timeouts.connect_ms), ms(timeouts.io_ms)),
-    )?;
-    let provider = router_provider(args, args.len(), &policy)?;
-    let (sealed, artifacts) = execute(&request, &policy, fetcher, provider)?;
-    persist(state, &run_bytes, &policy_bytes, &sealed, &artifacts)?;
-    Ok(sealed.report)
-}
-
-/// A mesh run: the policy's roles run as workers the mesh configuration names.
-fn run_mesh(
-    run_path: &std::path::Path,
-    policy_path: &std::path::Path,
-    state: &std::path::Path,
-    config: &std::path::Path,
-) -> Result<String> {
-    let run_bytes = read_bounded(run_path)?;
-    let policy_bytes = read_bounded(policy_path)?;
-    let request = RunRequest::from_json(&run_bytes)?;
-    let policy = Policy::load(&policy_bytes, &request)?;
-    if policy.mesh.is_none() {
-        return fail("policy_invalid", "--mesh needs a mesh policy");
-    }
-    let mut mesh = ExecMesh::load(config)?;
-    let (sealed, artifacts) = execute_mesh(&request, &policy, &mut mesh)?;
-    drop(mesh);
-    persist(state, &run_bytes, &policy_bytes, &sealed, &artifacts)?;
+    finish(start.state, &sealed)?;
     Ok(sealed.report)
 }
 
@@ -176,6 +238,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("run") => run(args.get(1..).unwrap_or_default()),
+        Some("resume") => resume(args.get(1..).unwrap_or_default()),
         Some("replay") => flag(&args, "--state-dir").and_then(|d| replay(&PathBuf::from(d))),
         Some("worker") => worker::command(args.get(1..).unwrap_or_default()),
         Some("quic-bridge") => quic::bridge(args.get(1..).unwrap_or_default()),

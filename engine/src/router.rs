@@ -131,7 +131,8 @@ pub trait RouteProvider: Debug {
     fn consult(&mut self, slate_id: &str, request: &str) -> Consultation;
 }
 
-const PROVIDER_ERRORS: [&str; 6] = [
+const PROVIDER_ERRORS: [&str; 7] = [
+    "interrupted",
     "quota",
     "refused",
     "timeout",

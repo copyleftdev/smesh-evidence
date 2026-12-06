@@ -31,6 +31,9 @@ rcgen = { version = "=0.14.10", default-features = false, features = ["aws_lc_rs
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "net", "io-util", "time", "process", "sync"] }
 
 [features]
+witness-crash = []
+mutant-journal-write-behind = []
+mutant-interrupted-resent = []
 # Planted defects for failing controls. Never enabled in a release build.
 mutant-substring-quote = []
 mutant-redirect-scope-escape = []

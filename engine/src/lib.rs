@@ -24,6 +24,7 @@ pub mod policy;
 pub mod quic;
 pub mod report;
 pub mod request;
+pub mod resume;
 pub mod router;
 pub mod state;
 pub mod url;

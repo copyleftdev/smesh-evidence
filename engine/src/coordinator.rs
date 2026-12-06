@@ -494,7 +494,7 @@ fn settle<M: Mesh>(
         return lose(engine, task, "grant_overspent", None);
     }
     for record in &outcome.evidence {
-        keep_artifact(engine, record, mesh);
+        keep_artifact(engine, record, mesh)?;
         let checked = recheck(engine, task, record, mesh);
         let facet = record.get("facet_id").cloned().unwrap_or(Value::Null);
         let detail = match checked {
@@ -517,16 +517,21 @@ fn settle<M: Mesh>(
 
 /// Store every artifact a record cites whose bytes match its digest, whatever the verdict,
 /// so replay re-checks a rejected record against the same bytes.
-fn keep_artifact<M: Mesh>(engine: &mut Engine<'_, NoFetch>, record: &Value, mesh: &mut M) {
+fn keep_artifact<M: Mesh>(
+    engine: &mut Engine<'_, NoFetch>,
+    record: &Value,
+    mesh: &mut M,
+) -> Result<()> {
     let Some(digest) = record.get("artifact_digest").and_then(Value::as_str) else {
-        return;
+        return Ok(());
     };
     if let Some(body) = mesh
         .artifact(digest)
         .filter(|b| envelope::digest(b) == digest)
     {
-        let _ = engine.journal.store(&body);
+        let _ = engine.journal.store(&body)?;
     }
+    Ok(())
 }
 
 /// For assigned facets with no admitted evidence: the worker's own blocked or unresolved

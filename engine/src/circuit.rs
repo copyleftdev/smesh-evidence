@@ -118,6 +118,11 @@ pub fn guarded<T>(breaker: &Breaker, op: impl FnOnce() -> (T, bool)) -> Option<T
     }
 }
 
+/// Count an outcome that happened without asking the breaker (a resumed run's journal).
+pub fn record(breaker: &Breaker, failed: bool) {
+    let _ = breaker.call(|| if failed { Err(HopFailure) } else { Ok(()) });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

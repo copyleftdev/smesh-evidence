@@ -3,8 +3,17 @@
 //! Each line is `{"event": <journal-event>, "detail": <canonical detail>}`, where the
 //! event's `record_digest` is the SHA-256 of the detail's serialized bytes. `serde_json`
 //! maps are sorted, so serialization is deterministic for a given detail.
+//!
+//! A durable journal (RFC-0003, resume) is written ahead: each line reaches stable storage
+//! before `append` returns, so before the effect that follows it, and an artifact is
+//! stored (temporary file, sync, rename) before the event that cites it. A resumed journal
+//! starts from the lines a crashed run left: re-execution must reproduce each of them
+//! byte for byte, and only the lines after them are written.
 
 use std::collections::BTreeMap;
+use std::fs::{File, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
@@ -24,6 +33,28 @@ pub struct Journal {
     lines: Vec<String>,
     artifacts: BTreeMap<String, Vec<u8>>,
     sealed: bool,
+    sink: Option<Sink>,
+    /// Lines a crashed run left, which re-execution must reproduce.
+    prefix: Vec<String>,
+}
+
+/// Where a durable journal writes: the journal file and the state directory.
+#[derive(Debug)]
+struct Sink {
+    file: File,
+    dir: PathBuf,
+    /// Planted defect only: the line written one append late.
+    pending: Option<String>,
+}
+
+fn io_fail<T>(e: &std::io::Error) -> Result<T> {
+    fail("state_write_failed", e.to_string())
+}
+
+fn sync_dir(dir: &Path) -> Result<()> {
+    File::open(dir)
+        .and_then(|d| d.sync_all())
+        .or_else(|e| io_fail(&e))
 }
 
 impl Journal {
@@ -34,7 +65,54 @@ impl Journal {
             lines: Vec::new(),
             artifacts: BTreeMap::new(),
             sealed: false,
+            sink: None,
+            prefix: Vec::new(),
         }
+    }
+
+    /// Write ahead to `dir/journal.jsonl` from here on. `prefix` holds the complete lines
+    /// a crashed run left there; they are verified as re-execution reaches them.
+    pub fn durable(&mut self, dir: &Path, prefix: Vec<String>) -> Result<()> {
+        let file = OpenOptions::new()
+            .append(true)
+            .open(dir.join("journal.jsonl"))
+            .or_else(|e| io_fail(&e))?;
+        self.sink = Some(Sink {
+            file,
+            dir: dir.to_owned(),
+            pending: None,
+        });
+        self.prefix = prefix;
+        Ok(())
+    }
+
+    /// After a resumed run seals: every line the crashed run left was reproduced.
+    pub fn check_resumed(&self) -> Result<()> {
+        if self.lines.len() < self.prefix.len() {
+            return fail(
+                "resume_diverged",
+                "the run ended inside the journal it resumed",
+            );
+        }
+        Ok(())
+    }
+
+    /// A new line: verified against the prefix, or written ahead.
+    fn emit(&mut self, line: String) -> Result<()> {
+        let index = self.lines.len();
+        if let Some(before) = self.prefix.get(index) {
+            if *before != line {
+                return fail(
+                    "resume_diverged",
+                    format!("journal line {}", index.saturating_add(1)),
+                );
+            }
+        } else if let Some(sink) = self.sink.as_mut() {
+            crash_hook(sink, self.seq, &line)?;
+            write_ahead(sink, &line)?;
+        }
+        self.lines.push(line);
+        Ok(())
     }
 
     pub fn append(
@@ -64,19 +142,22 @@ impl Journal {
         if let (Some(op), Some(map)) = (operation, event.as_object_mut()) {
             let _ = map.insert("operation_id".to_owned(), Value::from(op));
         }
-        self.lines
-            .push(json!({ "event": event, "detail": detail }).to_string());
+        self.emit(json!({ "event": event, "detail": detail }).to_string())?;
         Ok(self.seq)
     }
 
-    /// Store a body by digest and return `sha256:<hex>`.
-    pub fn store(&mut self, body: &[u8]) -> String {
+    /// Store a body by digest and return `sha256:<hex>`. A durable journal puts it on
+    /// stable storage first: the event citing it is written after.
+    pub fn store(&mut self, body: &[u8]) -> Result<String> {
         let hex = sha256_hex(body);
+        if let Some(sink) = self.sink.as_ref() {
+            store_file(&sink.dir, &hex, body)?;
+        }
         let _ = self
             .artifacts
             .entry(hex.clone())
             .or_insert_with(|| body.to_vec());
-        format!("sha256:{hex}")
+        Ok(format!("sha256:{hex}"))
     }
 
     /// Digest over the ordered pre-seal events, then seal. The seal cites the digest.
@@ -89,6 +170,11 @@ impl Journal {
             &json!({ "journal_digest": digest, "outcome": outcome }),
         )?;
         self.sealed = true;
+        if let Some(sink) = self.sink.as_mut()
+            && let Some(line) = sink.pending.take()
+        {
+            put_line(&mut sink.file, &line)?;
+        }
         Ok(digest)
     }
 
@@ -99,6 +185,71 @@ impl Journal {
     pub fn artifacts(&self) -> &BTreeMap<String, Vec<u8>> {
         &self.artifacts
     }
+}
+
+fn put_line(file: &mut File, line: &str) -> Result<()> {
+    file.write_all(format!("{line}\n").as_bytes())
+        .and_then(|()| file.sync_data())
+        .or_else(|e| io_fail(&e))
+}
+
+/// The line reaches stable storage before `append` returns.
+#[cfg(not(feature = "mutant-journal-write-behind"))]
+fn write_ahead(sink: &mut Sink, line: &str) -> Result<()> {
+    put_line(&mut sink.file, line)
+}
+
+/// Planted defect: each line is written only when the next one is appended, so an
+/// effect can happen before the line recording it is durable (RFC-0003 SMEV-033).
+#[cfg(feature = "mutant-journal-write-behind")]
+fn write_ahead(sink: &mut Sink, line: &str) -> Result<()> {
+    if let Some(before) = sink.pending.replace(line.to_owned()) {
+        put_line(&mut sink.file, &before)?;
+    }
+    Ok(())
+}
+
+/// Content-addressed: a body already stored is not written again. The temporary file
+/// lives outside `artifacts/`, so a crash never leaves a partial artifact there.
+fn store_file(dir: &Path, hex: &str, body: &[u8]) -> Result<()> {
+    let target = dir.join("artifacts").join(hex);
+    if target.exists() {
+        return Ok(());
+    }
+    let staging = dir.join("staging");
+    std::fs::create_dir_all(&staging).or_else(|e| io_fail(&e))?;
+    let temporary = staging.join(hex);
+    let mut file = File::create(&temporary).or_else(|e| io_fail(&e))?;
+    file.write_all(body)
+        .and_then(|()| file.sync_all())
+        .or_else(|e| io_fail(&e))?;
+    std::fs::rename(&temporary, &target).or_else(|e| io_fail(&e))?;
+    sync_dir(&dir.join("artifacts"))
+}
+
+/// Witness builds only: `SMESH_EVIDENCE_CRASH_AT=N` kills the process just before line N
+/// is written, after every effect that precedes it; `N:torn` first writes half the line.
+#[cfg(feature = "witness-crash")]
+fn crash_hook(sink: &mut Sink, seq: u64, line: &str) -> Result<()> {
+    let Ok(spec) = std::env::var("SMESH_EVIDENCE_CRASH_AT") else {
+        return Ok(());
+    };
+    let (at, torn) = spec.split_once(':').unwrap_or((spec.as_str(), ""));
+    if at.parse::<u64>().ok() != Some(seq) {
+        return Ok(());
+    }
+    if torn == "torn" {
+        let half = line.get(..line.len() / 2).unwrap_or_default();
+        let _ = sink.file.write_all(half.as_bytes());
+        let _ = sink.file.sync_data();
+    }
+    std::process::abort()
+}
+
+#[cfg(not(feature = "witness-crash"))]
+#[allow(clippy::unnecessary_wraps)]
+fn crash_hook(_sink: &mut Sink, _seq: u64, _line: &str) -> Result<()> {
+    Ok(())
 }
 
 /// A live hop's recorded resolution: `host:port` and every address it judged.
