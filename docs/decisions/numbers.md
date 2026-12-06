@@ -1,0 +1,33 @@
+# Numbers and their sources
+
+Status: proposed 2026-12-05.
+
+Every threshold carries a source tag:
+
+- **[T]** theory, computed with agent-calc;
+- **[P]** production prior art, with a citation;
+- **[M]** measured on our own harness;
+- **[B]** an evaluation budget, such as a sample size or α;
+- **[C]** a candidate: configuration with no claim attached, to be swept or fitted on held-out data before any gate depends on it.
+
+If a number has no source, the gate is made binary, the parameter is swept, or the gate waits.
+
+| Value | Where | Tag | Note |
+|---|---|---|---|
+| 2 MiB response ceiling | RFC-0002 default | [P] | SMESH Crawler `b2a5b97` default |
+| 5 redirect hops | RFC-0002 default | [P] | SMESH Crawler `b2a5b97` default |
+| 2 active specialists, 1 delegation hop | PRD topology | [C] | Starting configuration once M3 is enabled; not a performance claim |
+| Schema ceilings (for example `crawl_depth ≤ 64`, `delegation_depth ≤ 8`) | schemas/v1 | [C] | Input bounds for safety, one explicit limit on every input; not tuned |
+| Router admission threshold | RFC-0005 | [C] | Frozen per run, recorded in the policy digest; swept in M1 |
+| Jev confidence floor | RFC-0005 | [C] | Frozen per run; raw confidence is not assumed calibrated |
+| Artifact retention, 30 days | PRD | [C] | Operator setting |
+
+## Promotion margins (open)
+
+The draft pack proposed 10% gains in time to verified evidence or in facets per paid attempt, with no more than 10% regression at p95. These numbers have no source, so no gate uses them. Before the M1 held-out run, a preregistration decision fixes:
+
+1. non-inferiority on required-facet accuracy, as a paired one-sided test with an α tagged [B] and a margin taken from a measured run-to-run noise floor [M] on arm B;
+2. one primary efficiency endpoint, chosen before data is seen, with the claim "the arm improves it" made only if a paired bootstrap interval excludes zero;
+3. the sample size, from a power calculation [T] on the measured variance.
+
+Until that record exists, multi-mesh and Jev stay opt-in.

@@ -1,0 +1,7 @@
+{
+  "run-request.unknown-field.json": "additionalProperties",
+  "run-request.missing-facets.json": "required",
+  "evidence.legacy-digest.json": "pattern",
+  "evidence.negative-offset.json": "minimum",
+  "run-report.unknown-outcome.json": "enum"
+}

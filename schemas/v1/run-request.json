@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "run-request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "run_id",
+    "goal",
+    "mode",
+    "policy_digest",
+    "created_at",
+    "deadline",
+    "seed",
+    "crawl_depth",
+    "delegation_depth",
+    "allowed_origins",
+    "budget",
+    "facets"
+  ],
+  "properties": {
+    "contract_version": {
+      "const": "0.1"
+    },
+    "run_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "mode": {
+      "enum": [
+        "local",
+        "single_mesh",
+        "multi_mesh"
+      ]
+    },
+    "policy_digest": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "deadline": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "crawl_depth": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 64
+    },
+    "delegation_depth": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 8
+    },
+    "allowed_origins": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "format": "uri",
+        "pattern": "^https?://",
+        "maxLength": 2048
+      },
+      "maxItems": 32,
+      "minItems": 1
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "http_attempts",
+        "body_bytes",
+        "model_attempts",
+        "delegations"
+      ],
+      "properties": {
+        "http_attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "body_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000
+        },
+        "model_attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "delegations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      }
+    },
+    "facets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "facet_id",
+          "question",
+          "required",
+          "capability_id",
+          "authority_profile_id"
+        ],
+        "properties": {
+          "facet_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 700
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "capability_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+          },
+          "authority_profile_id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+          },
+          "observation_from": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          },
+          "observation_to": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "Z$"
+          }
+        }
+      },
+      "maxItems": 32,
+      "minItems": 1
+    }
+  }
+}

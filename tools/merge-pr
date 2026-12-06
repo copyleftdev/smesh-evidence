@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Run from a trusted local checkout with a reviewed gate runner.
+set -euo pipefail
+repo=copyleftdev/sporeline-spec
+pr=${1:?Supply a pull request number}
+[[ $pr =~ ^[1-9][0-9]*$ ]]
+metadata=$(gh pr view "$pr" -R "$repo" --json body,headRefOid,baseRefName,isCrossRepository,isDraft)
+jq -e '.baseRefName == "main" and (.isCrossRepository | not) and (.isDraft | not)' <<<"$metadata" >/dev/null
+issue=$(jq -r .body <<<"$metadata" | python3 "$(dirname "$0")/pr_issue.py")
+gh issue view "$issue" -R "$repo" --json number >/dev/null
+head=$(jq -r .headRefOid <<<"$metadata")
+git fetch "https://github.com/$repo.git" refs/heads/main "refs/pull/$pr/head"
+git merge-base --is-ancestor "$(git rev-parse FETCH_HEAD)" "$head"
+tree=$(mktemp -d)
+trap 'rm -rf "$tree"' EXIT
+git archive "$head" | tar -x -C "$tree"
+status() {
+    gh api -X POST "repos/$repo/statuses/$head" -f context=sporeline/local-ci -f state="$1" -f description="$2" --silent
+}
+status pending 'Local gate running'
+if ! (cd "$tree" && env -u GH_TOKEN -u GITHUB_TOKEN make check); then
+    status failure 'Local gate failed'
+    exit 1
+fi
+status success 'Local gate passed on PR head'
+# Branch protection can take several seconds to observe the new status.
+for attempt in {1..15}; do
+    state=$(gh pr view "$pr" -R "$repo" --json headRefOid,mergeStateStatus)
+    [[ $(jq -r .headRefOid <<<"$state") == "$head" ]] || exit 1
+    case $(jq -r .mergeStateStatus <<<"$state") in
+        CLEAN) break ;;
+        BLOCKED|UNKNOWN|UNSTABLE) sleep 2 ;;
+        *) echo "PR requires attention: $state" >&2; exit 1 ;;
+    esac
+done
+gh pr merge "$pr" -R "$repo" --squash --match-head-commit "$head"
