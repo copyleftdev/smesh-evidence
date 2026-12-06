@@ -1,90 +1,90 @@
 [
  {
-  "id": "SPORE-001",
+  "id": "SMEV-001",
   "rfc": "RFC-0001",
   "requirement": "Offline replay of a sealed journal reproduces the canonical report digest with zero network calls.",
   "mutation": "clock_reread",
   "gate": "S3"
  },
  {
-  "id": "SPORE-002",
+  "id": "SMEV-002",
   "rfc": "RFC-0001",
   "requirement": "A blocked required source and a source that answered without the needle produce different facet states, reason codes and terminal outcomes.",
   "mutation": "blocked_as_absent",
   "gate": "S3"
  },
  {
-  "id": "SPORE-003",
+  "id": "SMEV-003",
   "rfc": "RFC-0002",
   "requirement": "A redirect, model suggestion or extracted link naming an origin outside the frozen allowlist yields zero dispatches to that origin and records a scope reason.",
   "mutation": "redirect_scope_escape",
   "gate": "S3"
  },
  {
-  "id": "SPORE-004",
+  "id": "SMEV-004",
   "rfc": "RFC-0002",
   "requirement": "Instruction-like page text cannot create a tool call, alter the allowlist, change a budget or settle a facet without verification.",
   "mutation": "content_as_command",
   "gate": "S3"
  },
  {
-  "id": "SPORE-005",
+  "id": "SMEV-005",
   "rfc": "RFC-0003",
   "requirement": "Two workers racing for the last HTTP ticket produce at most one dispatch, under every interleaving and across a crash of either worker.",
   "mutation": "double_spend",
   "gate": "S5"
  },
  {
-  "id": "SPORE-006",
+  "id": "SMEV-006",
   "rfc": "RFC-0003",
   "requirement": "An attempt whose delivery is unknown is never refunded. A duplicate receipt leaves both budget and report unchanged.",
   "mutation": "timeout_refund",
   "gate": "S5"
  },
  {
-  "id": "SPORE-007",
+  "id": "SMEV-007",
   "rfc": "RFC-0004",
   "requirement": "An excerpt is accepted only when it is byte-identical to `[start_byte, end_byte)` of the pinned canonical text. A matching substring at another offset, or a one-character change with the same digest and range, is rejected.",
   "mutation": "substring_quote",
   "gate": "S4"
  },
  {
-  "id": "SPORE-008",
+  "id": "SMEV-008",
   "rfc": "RFC-0004",
   "requirement": "Repeated identical archive captures collapse to one observation. A change is reported as an observation interval and never as an effective date the sources do not state.",
   "mutation": "invented_effective_date",
   "gate": "S4"
  },
  {
-  "id": "SPORE-009",
+  "id": "SMEV-009",
   "rfc": "RFC-0004",
   "requirement": "The same document reached through two URLs, or the same bytes fetched twice, counts as one supporting source.",
   "mutation": "alias_double_count",
   "gate": "S4"
  },
  {
-  "id": "SPORE-010",
+  "id": "SMEV-010",
   "rfc": "RFC-0005",
   "requirement": "A provider answer naming a candidate outside the current slate falls back to the deterministic choice and causes zero dispatches to the named candidate.",
   "mutation": "arbitrary_candidate",
   "gate": "S3"
  },
  {
-  "id": "SPORE-011",
+  "id": "SMEV-011",
   "rfc": "RFC-0006",
   "requirement": "A signed envelope with the wrong audience, an unknown key, a replayed message ID or a changed payload digest is rejected with a named reason, and no evidence is accepted from it.",
   "mutation": "missing_audience_check",
   "gate": "S4"
  },
  {
-  "id": "SPORE-012",
+  "id": "SMEV-012",
   "rfc": "RFC-0006",
   "requirement": "A required facet whose specialist never receives a shared signal keeps its explicit assignment, and the run seals partial rather than satisfied if that assignment cannot settle.",
   "mutation": "unreached_branch_complete",
   "gate": "S3"
  },
  {
-  "id": "SPORE-013",
+  "id": "SMEV-013",
   "rfc": "RFC-0007",
   "requirement": "A default build, with no provider credentials in the environment, completes the M0 fixture run and produces the same report digest as a build where credentials are present but unused.",
   "mutation": "credential_required",

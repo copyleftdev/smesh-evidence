@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run from a trusted local checkout with a reviewed gate runner.
 set -euo pipefail
-repo=copyleftdev/sporeline-spec
+repo=copyleftdev/smesh-evidence-spec
 pr=${1:?Supply a pull request number}
 [[ $pr =~ ^[1-9][0-9]*$ ]]
 metadata=$(gh pr view "$pr" -R "$repo" --json body,headRefOid,baseRefName,isCrossRepository,isDraft)
@@ -15,7 +15,7 @@ tree=$(mktemp -d)
 trap 'rm -rf "$tree"' EXIT
 git archive "$head" | tar -x -C "$tree"
 status() {
-    gh api -X POST "repos/$repo/statuses/$head" -f context=sporeline/local-ci -f state="$1" -f description="$2" --silent
+    gh api -X POST "repos/$repo/statuses/$head" -f context=smesh-evidence/local-ci -f state="$1" -f description="$2" --silent
 }
 status pending 'Local gate running'
 if ! (cd "$tree" && env -u GH_TOKEN -u GITHUB_TOKEN make check); then

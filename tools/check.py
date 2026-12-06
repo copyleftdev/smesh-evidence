@@ -165,7 +165,7 @@ def check_m0(run, evidence, bodies, policy, report):
 
 
 def load_trace():
-    ledger = read_json(ROOT / "requirements/sporeline.json")
+    ledger = read_json(ROOT / "requirements/smesh-evidence.json")
     rfcs = {p.stem: p.read_text(encoding="utf-8") for p in (ROOT / "docs/rfcs").glob("RFC-*.md")}
     milestones = (ROOT / "plans/milestones.md").read_text(encoding="utf-8")
     return ledger, rfcs, milestones
@@ -173,7 +173,7 @@ def load_trace():
 
 def check_trace(ledger, rfcs, milestones):
     ids = [r["id"] for r in ledger]
-    if ids != [f"SPORE-{n:03}" for n in range(1, len(ids) + 1)]:
+    if ids != [f"SMEV-{n:03}" for n in range(1, len(ids) + 1)]:
         raise Fault("ledger_ids_not_contiguous")
     mutations = [r["mutation"] for r in ledger]
     if len(set(mutations)) != len(mutations):

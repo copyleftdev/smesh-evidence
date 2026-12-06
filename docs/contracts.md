@@ -40,7 +40,7 @@ A relation is accepted only from validated evidence, or from an explicit determi
 The signature is raw Ed25519, encoded as unpadded base64url, over these signing bytes:
 
 ```
-UTF-8 "sporeline.envelope.v0.1" || 0x00 || RFC8785(envelope without "signature")
+UTF-8 "smesh-evidence.envelope.v0.1" || 0x00 || RFC8785(envelope without "signature")
 ```
 
 Unsigned metadata never changes semantics. Independently verify:

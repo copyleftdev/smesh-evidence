@@ -7,7 +7,7 @@ Status: recorded 2026-12-05. Recheck each pin before an implementation PR pulls 
 - Repository: https://github.com/copyleftdev/smesh-crawler, MPL-2.0, public.
 - Design origin: commit `a2d23eb717c6486f405e9ea3e05e4d5bfa626bbd`, [docs/RFC-0001.md](https://github.com/copyleftdev/smesh-crawler/blob/a2d23eb717c6486f405e9ea3e05e4d5bfa626bbd/docs/RFC-0001.md). It already kept model advice apart from fetch, scope and evidence decisions.
 - Reuse candidate: commit `b2a5b97bafe5fc7bb7a4d0d1c4ef273f3ba28549`. `src/lib.rs` re-exports `Campaign`, `GoalFacet`, `Crawler`, `CrawlOutcome` and `CrawlReport`. Candidate modules include the robots matcher, fetch with per-hop DNS pinning, the redb frontier with leases, the circuit breaker, the Wayback CDX timeline, document aliasing and the claim resolver.
-- Reused files stay MPL-2.0, with their notices kept. A port goes behind a Sporeline trait; crawler types never leak into the wire schemas.
+- Reused files stay MPL-2.0, with their notices kept. A port goes behind a SMESH Evidence trait; crawler types never leak into the wire schemas.
 - The vendored SMESH tree needs a type-compatibility check against the smesh-rust pin below before the two are linked together.
 
 ## smesh-rust

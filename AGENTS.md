@@ -1,4 +1,4 @@
-# Sporeline agent working agreement
+# SMESH Evidence agent working agreement
 
 **The authoring agent owns its change through merge.** An agent may review and merge its own PR when three things hold: `make check` passes on the PR's current commit through `tools/merge-pr`, the change meets its stated acceptance criteria, and GitHub allows the protected merge. Human approval is optional for maintainer branches.
 
@@ -6,7 +6,7 @@ This repository is public. Anything committed, and anything written in an issue,
 
 ## Pick up work
 
-1. Read the PRD, the relevant RFC, the SPORE requirement and the milestone exit. If they disagree, record the discrepancy in the issue and fix the affected contract in the same change.
+1. Read the PRD, the relevant RFC, the SMEV requirement and the milestone exit. If they disagree, record the discrepancy in the issue and fix the affected contract in the same change.
 2. Pick an issue. Assign yourself, and record the scope, the observable acceptance condition and the failure case (the designated mutation). Check for an existing branch or PR before you start another.
 3. Fetch origin. Start from the current `origin/main` on a short-lived branch such as `spec/12-fetch-scope` or `witness/5-last-ticket`. Use a separate worktree for concurrent tasks, and leave uncommitted work and other agents' branches alone.
 
@@ -14,9 +14,9 @@ This repository is public. Anything committed, and anything written in an issue,
 
 Keep one reviewable change per branch, with small commits. A new invariant needs a failing control (the named mutation, killed with its diagnostic) and a passing control. `make check` is the local CI entry point. Install `requirements.txt` into a local Python 3.11+ environment.
 
-When a requirement's text changes, update the RFC and `requirements/sporeline.json` together; S2 fails if they drift apart. Any new threshold needs a source tag in [docs/decisions/numbers.md](docs/decisions/numbers.md). Never invent a tuning number. Where no source exists, make the property binary, sweep the parameter, or defer it.
+When a requirement's text changes, update the RFC and `requirements/smesh-evidence.json` together; S2 fails if they drift apart. Any new threshold needs a source tag in [docs/decisions/numbers.md](docs/decisions/numbers.md). Never invent a tuning number. Where no source exists, make the property binary, sweep the parameter, or defer it.
 
-Open unfinished work as a draft. Fill in the PR template: scope, issue, commands, observed results and remaining gaps. Put `Closes #N` on its own line only when the PR completes the whole issue; otherwise use `Refs #N`. Name the SPORE ID or RFC where one applies.
+Open unfinished work as a draft. Fill in the PR template: scope, issue, commands, observed results and remaining gaps. Put `Closes #N` on its own line only when the PR completes the whole issue; otherwise use `Refs #N`. Name the SMEV ID or RFC where one applies.
 
 ## Public-repository rules
 
@@ -29,7 +29,7 @@ Open unfinished work as a draft. Fill in the PR template: scope, issue, commands
 
 Read the full diff against current main, including changes to checks, schemas and fixtures. Confirm that each failing control still reaches the assertion it claims to test. If the branch is behind, merge `origin/main` into it, resolve conflicts, inspect the result and push. Do not rewrite shared history.
 
-Run `tools/merge-pr NUMBER`. It checks the issue reference, runs `make check` on an archive of the PR head with GitHub tokens removed, publishes `sporeline/local-ci` for that SHA and requests a protected squash merge. Do not bypass branch protection or post a status by hand. If the gate fails, fix it on the branch and run it again. A green status covers only the assertions that were exercised.
+Run `tools/merge-pr NUMBER`. It checks the issue reference, runs `make check` on an archive of the PR head with GitHub tokens removed, publishes `smesh-evidence/local-ci` for that SHA and requests a protected squash merge. Do not bypass branch protection or post a status by hand. If the gate fails, fix it on the branch and run it again. A green status covers only the assertions that were exercised.
 
 ## Finish or hand off
 
