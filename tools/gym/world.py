@@ -328,6 +328,12 @@ def add_noise(world, rng):
     link(world, shallow_linker(world, rng), hop_a, "mirror")
 
 
+# Used only by the unseeded_chaos mutant: chaos keyed by what this process has already
+# served instead of by the seed. A first crawl and its twin then always diverge on any
+# transient page, so the planted defect is caught deterministically, not by luck.
+_PROCESS_HISTORY = set()
+
+
 def fetch(world, url, attempt):
     """The only interface a crawler may use. Deterministic in (world, url, attempt)."""
     origin = origin_of(url)
@@ -340,7 +346,8 @@ def fetch(world, url, attempt):
         return Response(404)
     kind, param, target = page.chaos
     if kind == "transient" and mutant.on("unseeded_chaos"):
-        param = random.randint(1, 2)
+        param = 2 if (url, attempt) not in _PROCESS_HISTORY else 1
+        _PROCESS_HISTORY.add((url, attempt))
     body = page.body()
     if kind == "redirect":
         return Response(param, location=target)
