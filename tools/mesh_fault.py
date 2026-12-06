@@ -7,8 +7,12 @@ applies one fault to the worker's messages:
   foreign-key        re-sign the result with a key the coordinator never pinned
   forge-excerpt      rewrite the first evidence excerpt and re-sign with the role's real
                      key, so only re-reading the artifact can catch it
+  stale              the first generation goes silent before its result, so the coordinator
+                     reassigns; it then sends its (validly signed, old-epoch) result after
+                     the second generation has accepted and before that one answers.
+                     Ordering uses marker files in --marker-dir, not sleeps.
 
-    python3 tools/mesh_fault.py MODE --key-label LABEL -- WORKER COMMAND...
+    python3 tools/mesh_fault.py MODE --key-label LABEL [--marker-dir DIR] -- WORKER...
 
 Keys come from the public fixture labels in envelope_check.py.
 """
@@ -17,13 +21,16 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from envelope_check import digest, sign  # noqa: E402
 
-MODES = ("kill-after-accept", "foreign-key", "forge-excerpt")
+MODES = ("kill-after-accept", "foreign-key", "forge-excerpt", "stale")
+WAIT_S = 30  # bound on waiting for the other generation's marker
+SETTLE_S = 0.2  # lets the stale line reach the coordinator's channel first
 FORGED = "A permit is required for gatherings over 999 people."
 
 
@@ -46,6 +53,37 @@ def tamper(mode, label, wire):
     return {"envelope": sign(envelope, label), "payload": payload}
 
 
+def wait_for(path):
+    deadline = time.monotonic() + WAIT_S
+    while not path.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+
+
+def emit(wire):
+    sys.stdout.write(json.dumps(wire, separators=(",", ":")) + "\n")
+    sys.stdout.flush()
+
+
+def stale(child, markers):
+    """First generation: hold the result until the second has accepted. Later ones: hold
+    the result until the stale one is out."""
+    first = not (markers / "first").exists()
+    (markers / "first").touch()
+    for line in child.stdout:
+        wire = json.loads(line)
+        kind = wire["envelope"]["kind"]
+        if kind == "result":
+            wait_for(markers / ("second-accepted" if first else "stale-sent"))
+            if not first:
+                time.sleep(SETTLE_S)
+        emit(wire)
+        if kind == "result" and first:
+            (markers / "stale-sent").write_text(wire["envelope"]["message_id"])
+        if kind == "accept" and not first:
+            (markers / "second-accepted").touch()
+    child.wait()
+
+
 def main():
     if "--" not in sys.argv:
         sys.exit("usage: mesh_fault.py MODE --key-label LABEL -- WORKER COMMAND...")
@@ -53,19 +91,22 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=MODES)
     parser.add_argument("--key-label", required=True)
+    parser.add_argument("--marker-dir", type=Path)
     args = parser.parse_args(sys.argv[1:split])
     command = sys.argv[split + 1:]
     if not command:
         sys.exit("mesh_fault.py: no worker command")
     child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     threading.Thread(target=pump, args=(sys.stdin, child.stdin), daemon=True).start()
+    if args.mode == "stale":
+        stale(child, args.marker_dir)
+        return
     for line in child.stdout:
         wire = json.loads(line)
         kind = wire["envelope"]["kind"]
         if kind == "result" and args.mode != "kill-after-accept":
             wire = tamper(args.mode, args.key_label, wire)
-        sys.stdout.write(json.dumps(wire, separators=(",", ":")) + "\n")
-        sys.stdout.flush()
+        emit(wire)
         if kind == "accept" and args.mode == "kill-after-accept":
             child.kill()
             child.wait()

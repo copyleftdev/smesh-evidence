@@ -68,6 +68,8 @@ pub struct MeshPolicy {
     pub roles: Vec<Role>,
     /// Wall-clock wait for any one worker message ([C], like the router timeout).
     pub reply_timeout_ms: u64,
+    /// Times one lost assignment may be reassigned under a new fencing epoch ([C]).
+    pub reassign_limit: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -85,6 +87,8 @@ pub struct Role {
 
 /// Most roles in one mesh: the PRD's starting limit of two active specialists ([C]).
 pub const MAX_ROLES: usize = 2;
+/// Most reassignments of one task: an input bound, not tuned ([C]).
+pub const MAX_REASSIGN: u32 = 4;
 
 fn default_order() -> String {
     // Default since the frontier holdout (docs/results/frontier-holdout.md).
@@ -125,6 +129,7 @@ fn validate_mesh(mesh: &MeshPolicy, run: &RunRequest) -> Result<()> {
         && caps.len() == mesh.roles.len()
         && !ids.contains(mesh.coordinator_id.as_str())
         && (1..=MAX_ROUTER_TIMEOUT_MS).contains(&mesh.reply_timeout_ms)
+        && mesh.reassign_limit <= MAX_REASSIGN
         && run.delegation_depth == 1;
     if !sane {
         return fail(

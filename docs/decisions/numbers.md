@@ -28,7 +28,9 @@ If a number has no source, the gate is made binary, the parameter is swept, or t
 | Gym anchor phrase lists (6 compound templates, 6 paraphrases and 3 lures per topic, 16 unrelated, 12 generic) | `tools/gym/anchors.py` | [C] | Hand-written; their word contract is checked on every corpus world (SMEV-019) |
 | Mesh reply timeout, 10 000 ms | RFC-0006, `mesh.reply_timeout_ms` | [C] | Wall-clock wait for any one worker message in the witness; an operator setting |
 | 16 messages per assignment, 16 while a worker awaits an offer | `engine/src/coordinator.rs`, `engine/src/worker.rs` | [C] | Bounds every message loop; not tuned |
-| Even grant split across assigned roles | RFC-0006 "As built (M2 slice 2)" | [C] | A rule with no claim attached; any split keeps the root cap, which is what is gated |
+| Mesh reassign limit, 1 in the witness (schema maximum 4) | RFC-0006, `mesh.reassign_limit` | [C] | One retry per task; an operator setting, not tuned |
+| Mesh witness reply timeout, 2 000 ms | `fixtures/m2/policy.json` | [C] | Bounds witness wall time; the stale scenario's ordering uses marker files, not this timeout |
+| Even grant split across every first assignment and allowed reassignment | RFC-0006 "As built (M2 slices 2–3)" | [C] | A rule with no claim attached; any split keeps the root cap, which is what is gated |
 | Artifact retention, 30 days | PRD | [C] | Operator setting |
 | 300 gym worlds per nonce, two nonces | RFC-0008 gate | [B] [T] | Zero failures in 300 worlds bounds the per-world failure rate below 1% at 95% confidence: agent-calc evaluates (99/100)^300 exactly as 0.04904 < 0.05 |
 | Gym shapes: wide 6–12 by depth 1–2, deep 1–2 by 5–8, mixed 2–4 by 3–4; 400 pages per origin | RFC-0008 generator | [C] | Generator knobs; they set coverage, not pass marks |

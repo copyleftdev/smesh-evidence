@@ -144,7 +144,8 @@
       "required": [
         "coordinator_id",
         "roles",
-        "reply_timeout_ms"
+        "reply_timeout_ms",
+        "reassign_limit"
       ],
       "properties": {
         "coordinator_id": {
@@ -197,6 +198,12 @@
               }
             }
           }
+        },
+        "reassign_limit": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4,
+          "description": "Times one lost assignment may be reassigned under a new fencing epoch. [C]"
         }
       }
     }

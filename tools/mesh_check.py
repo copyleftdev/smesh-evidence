@@ -1,12 +1,16 @@
-"""RFC-0006 mesh witness (SMEV-012, and SMEV-011's "no evidence accepted" half).
+"""RFC-0006 mesh witness (SMEV-012, SMEV-020, and SMEV-011's "no evidence accepted" half).
 
 One mesh on the City of Tern fixture (fixtures/m2): a `live` role that senses the shared
 signal and an `archive` role configured never to sense it. Each role is a real engine
 worker process with its own fixture fetcher. Scenarios:
 
   happy          both settle: satisfied, the archive got its explicit offer and no signal
-  archive-killed the archive is killed after accepting, before settlement: the run seals
-                 partial with `earlier` unresolved and the archive's grant still reserved
+  stale-worker   the archive's first worker goes silent; the task is reassigned at epoch 2;
+                 the first worker's late epoch-1 result is rejected `stale_fence` and the
+                 epoch-2 result settles (SMEV-020)
+  archive-killed the archive is killed after accepting, before settlement, and so is its
+                 reassigned successor: the run seals partial with `earlier` unresolved and
+                 both grants still reserved
   foreign-key    the archive's result is signed by an unpinned key: rejected
                  (unknown_key), no evidence from it, `earlier` unresolved
   forged-excerpt the result is validly signed but its excerpt is not in the artifact:
@@ -17,7 +21,7 @@ processes or keys, and never commit or reserve more than its cap. Every accepted
 recomputed here from the stored artifact. Fixture keys come from public labels and are
 test-only.
 
-    python3 tools/mesh_check.py [--mutant unreached_branch_complete]
+    python3 tools/mesh_check.py [--mutant unreached_branch_complete|fence_not_bumped]
 """
 import argparse
 import json
@@ -35,11 +39,14 @@ from envelope_check import public, seed  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "fixtures/m2"
 SCRIPT = ROOT / "fixtures/m0/scenarios/happy.json"
-MUTANTS = {"unreached_branch_complete": "mutant-unreached-branch-complete"}
+MUTANTS = {"unreached_branch_complete": "mutant-unreached-branch-complete",
+           "fence_not_bumped": "mutant-fence-not-bumped"}
 KEYS = {"coordinator.k1": "coordinator", "live.k1": "live", "archive.k1": "archive"}
 TIMEOUT_S = 120
 VALIDATORS = schemas()
-GRANT = {"http_attempts": 2, "body_bytes": 32768, "model_attempts": 0, "delegations": 1}
+# Budget 8 attempts, 65 536 bytes, 4 delegations over 2 roles x (1 + reassign_limit 1).
+GRANT = {"http_attempts": 2, "body_bytes": 16384, "model_attempts": 0, "delegations": 1}
+TWO_GRANTS = {k: 2 * v for k, v in GRANT.items()}
 NONE = {"http_attempts": 0, "body_bytes": 0, "model_attempts": 0, "delegations": 0}
 ACCEPTED = {"state": "accepted", "reason_codes": []}
 
@@ -48,14 +55,17 @@ def lost(reason):
     return {"state": "unresolved", "reason_codes": ["assignment_lost", reason]}
 
 
-# name: (archive fault, outcome, earlier facet, reserved budget, archive rejection reason)
+# name: (archive fault, outcome, earlier facet, reserved budget, archive rejections,
+#        archive worker generations, i.e. fencing epochs offered)
 SCENARIOS = {
-    "happy": (None, "satisfied", ACCEPTED, NONE, None),
-    "archive-killed": ("kill-after-accept", "partial", lost("worker_lost"), GRANT, None),
-    "foreign-key": ("foreign-key", "partial", lost("worker_lost"), GRANT, "unknown_key"),
+    "happy": (None, "satisfied", ACCEPTED, NONE, [], 1),
+    "stale-worker": ("stale", "satisfied", ACCEPTED, GRANT, ["stale_fence"], 2),
+    "archive-killed": ("kill-after-accept", "partial", lost("worker_lost"), TWO_GRANTS, [], 2),
+    "foreign-key": ("foreign-key", "partial", lost("worker_lost"), TWO_GRANTS,
+                    ["unknown_key", "unknown_key"], 2),
     "forged-excerpt": ("forge-excerpt", "partial",
                        {"state": "unresolved", "reason_codes": ["evidence_rejected"]},
-                       NONE, None),
+                       NONE, [], 1),
 }
 
 
@@ -75,8 +85,10 @@ def setup(engine, work, fault):
         (work / f"{issuer}.seed").write_text(seed(label).hex())
     archive = worker(engine, work, "archive")
     if fault:
+        (work / "markers").mkdir()
         archive = [sys.executable, str(ROOT / "tools/mesh_fault.py"), fault,
-                   "--key-label", "archive.k1", "--", *archive]
+                   "--key-label", "archive.k1", "--marker-dir", str(work / "markers"),
+                   "--", *archive]
     config = {"coordinator_key_id": "coordinator.k1",
               "coordinator_seed_file": str(work / "coordinator.seed"),
               "registry": str(work / "keys.json"), "artifact_store": str(work / "store"),
@@ -99,9 +111,29 @@ def journal(state):
     return [json.loads(line) for line in (state / "journal.jsonl").read_text().splitlines()]
 
 
-def check_messages(name, events, reject):
-    """Explicit assignment reaches and is accepted by both roles; the signal reaches only
-    the live role."""
+def wire_epoch(detail):
+    return json.loads(detail["line"])["envelope"]["fence_epoch"]
+
+
+def check_stale(name, events, work):
+    """The superseded generation's result, identified by the message ID the proxy recorded,
+    is rejected `stale_fence` and never settles the task."""
+    marker = work / "markers" / "stale-sent"
+    if not marker.exists():
+        return
+    stale = marker.read_text()
+    fates = [(r["event"]["kind"], r["detail"].get("reason")) for r in events
+             if "line" in r["detail"]
+             and json.loads(r["detail"]["line"])["envelope"]["message_id"] == stale]
+    if fates != [("envelope_rejected", "stale_fence")]:
+        raise Fault("stale_result_admitted", f"{name}: {stale} -> {fates}")
+
+
+def check_messages(name, events, expect):
+    """Explicit assignment reaches and is accepted by every generation; the signal reaches
+    only the live role. Each archive generation gets the next fencing epoch, and only a
+    message of the current generation can settle the task (RFC-0006, SMEV-020)."""
+    *_, rejects, generations = expect
     by_kind = {}
     for record in events:
         require_valid(VALIDATORS["journal-event"], record["event"], "journal_schema")
@@ -109,13 +141,21 @@ def check_messages(name, events, reject):
         by_kind.setdefault(record["event"]["kind"], []).append((role, record["detail"]))
     if [r for r, _ in by_kind.get("signal_sent", [])] != ["live"]:
         raise Fault("signal_wrong", f"{name}: {by_kind.get('signal_sent')}")
-    if sorted(r for r, _ in by_kind.get("task_offered", [])) != ["archive", "live"]:
-        raise Fault("assignment_missing", f"{name}: {by_kind.get('task_offered')}")
-    if sorted(r for r, _ in by_kind.get("task_accepted", [])) != ["archive", "live"]:
-        raise Fault("accept_missing", f"{name}: both roles must accept before any fault")
+    epochs = {kind: {role: [wire_epoch(d) for r, d in by_kind.get(kind, []) if r == role]
+                     for role in ("live", "archive")}
+              for kind in ("task_offered", "task_accepted")}
+    want = {"live": [1], "archive": list(range(1, generations + 1))}
+    if epochs["task_offered"] != want:
+        raise Fault("assignment_missing", f"{name}: offered at {epochs['task_offered']}")
+    if epochs["task_accepted"] != want:
+        raise Fault("accept_missing", f"{name}: accepted at {epochs['task_accepted']}")
     reasons = [d["reason"] for r, d in by_kind.get("envelope_rejected", []) if r == "archive"]
-    if reasons != ([reject] if reject else []):
-        raise Fault("rejection_wrong", f"{name}: {reasons}")
+    if reasons != rejects:
+        raise Fault("rejection_wrong", f"{name}: {reasons} != {rejects}")
+    settled = [wire_epoch(d) for r, d in by_kind.get("task_closed", [])
+               if r == "archive" and "line" in d]
+    if any(epoch != generations for epoch in settled):
+        raise Fault("stale_result_admitted", f"{name}: archive settled at epoch {settled}")
 
 
 def check_evidence(name, report, state):
@@ -136,7 +176,7 @@ def check_evidence(name, report, state):
 
 
 def check_report(name, report, expect):
-    _, outcome, earlier, reserved, _ = expect
+    _, outcome, earlier, reserved, *_ = expect
     require_valid(VALIDATORS["run-report"], report, "report_schema")
     if report["outcome"] != outcome:
         raise Fault("outcome_wrong", f"{name}: {report['outcome']} != {outcome}")
@@ -155,7 +195,8 @@ def check_scenario(engine, work, name, expect):
     report = run_mesh(engine, work, expect[0])
     state = work / "state"
     check_report(name, report, expect)
-    check_messages(name, journal(state), expect[4])
+    check_stale(name, journal(state), work)
+    check_messages(name, journal(state), expect)
     check_evidence(name, report, state)
     replayed = subprocess.run([str(engine), "replay", "--state-dir", str(state)],
                               capture_output=True, text=True, timeout=TIMEOUT_S,
@@ -183,8 +224,9 @@ def main():
     except Fault as fault:
         sys.exit(f"mesh check failed: {fault}")
     print(f"mesh: {len(names)} scenarios ({', '.join(names)}); explicit assignment reached the "
-          f"role that never senses the signal; lost assignments seal partial with the grant "
-          f"kept reserved; rejected envelopes and unverified excerpts admit no evidence; "
+          f"role that never senses the signal; a stale worker's result was fenced and its "
+          f"replacement settled; lost assignments seal partial with every lost grant kept "
+          f"reserved; rejected envelopes and unverified excerpts admit no evidence; "
           f"replay byte-identical")
 
 

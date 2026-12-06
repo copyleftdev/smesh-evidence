@@ -13,9 +13,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
@@ -88,47 +88,88 @@ pub fn signing_key(hex: &str) -> Result<SigningKey> {
     Ok(SigningKey::from_bytes(&bytes))
 }
 
-struct Link {
-    child: Child,
-    stdin: ChildStdin,
-    lines: Receiver<String>,
+/// One line from worker generation `n` of a role, or `None` when its output closed.
+type Tagged = (usize, Option<String>);
+
+/// Most worker generations per role: the first assignment plus every reassignment.
+pub const MAX_GENERATIONS: usize = 64;
+
+/// Every worker generation of one role feeds one channel, so a superseded worker's late
+/// message still reaches the coordinator and is judged (and fenced) like any other.
+struct RoleLinks {
+    children: Vec<(Child, ChildStdin)>,
+    send: Sender<Tagged>,
+    lines: Receiver<Tagged>,
 }
 
-fn spawn_link(command: &[String]) -> Result<Link> {
-    let (program, args) = command
-        .split_first()
-        .ok_or_else(|| Error::new("mesh_config_invalid", "empty worker command"))?;
-    let mut child = Command::new(program)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .or_else(|e| fail("worker_spawn_failed", e.to_string()))?;
-    let stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| Error::new("worker_io", "stdin"))?;
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| Error::new("worker_io", "stdout"))?;
-    let (send, lines) = channel();
-    let _reader = thread::spawn(move || {
-        let mut reader = BufReader::new(stdout);
+impl RoleLinks {
+    fn new() -> Self {
+        let (send, lines) = channel();
+        Self {
+            children: Vec::new(),
+            send,
+            lines,
+        }
+    }
+
+    /// Start one more generation and make it current.
+    fn spawn(&mut self, command: &[String]) -> Result<()> {
+        if self.children.len() >= MAX_GENERATIONS {
+            return fail("worker_spawn_failed", "generation limit reached");
+        }
+        let (program, args) = command
+            .split_first()
+            .ok_or_else(|| Error::new("mesh_config_invalid", "empty worker command"))?;
+        let mut child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .or_else(|e| fail("worker_spawn_failed", e.to_string()))?;
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| Error::new("worker_io", "stdin"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| Error::new("worker_io", "stdout"))?;
+        let generation = self.children.len();
+        let send = self.send.clone();
+        let _reader = thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            loop {
+                let mut line = String::new();
+                let read = (&mut reader).take(MAX_LINE_BYTES).read_line(&mut line);
+                if !matches!(read, Ok(n) if n > 0) {
+                    let _ = send.send((generation, None));
+                    return;
+                }
+                if send.send((generation, Some(line))).is_err() {
+                    return;
+                }
+            }
+        });
+        self.children.push((child, stdin));
+        Ok(())
+    }
+
+    /// The next line from any generation; `Closed` only when the current one closes.
+    fn recv(&self, timeout: Duration) -> Inbound {
+        let current = self.children.len().saturating_sub(1);
+        let deadline = Instant::now().checked_add(timeout);
         loop {
-            let mut line = String::new();
-            let read = (&mut reader).take(MAX_LINE_BYTES).read_line(&mut line);
-            if !matches!(read, Ok(n) if n > 0) || send.send(line).is_err() {
-                return;
+            let left = deadline.map_or(timeout, |d| d.saturating_duration_since(Instant::now()));
+            match self.lines.recv_timeout(left) {
+                Ok((_, Some(text))) => return Inbound::Line(text.trim_end().to_owned()),
+                Ok((n, None)) if n == current => return Inbound::Closed,
+                Ok((_, None)) => {}
+                Err(RecvTimeoutError::Timeout) => return Inbound::TimedOut,
+                Err(RecvTimeoutError::Disconnected) => return Inbound::Closed,
             }
         }
-    });
-    Ok(Link {
-        child,
-        stdin,
-        lines,
-    })
+    }
 }
 
 /// A live mesh of worker processes.
@@ -136,7 +177,7 @@ pub struct ExecMesh {
     config: MeshConfig,
     key: SigningKey,
     registry: Registry,
-    links: BTreeMap<String, Link>,
+    links: BTreeMap<String, RoleLinks>,
 }
 
 impl std::fmt::Debug for ExecMesh {
@@ -169,19 +210,21 @@ impl Mesh for ExecMesh {
         &self.registry
     }
 
+    /// Start a new worker generation for `role_id`. Earlier generations keep running
+    /// until the mesh is dropped, so their late messages are still read and fenced.
     fn spawn(&mut self, role_id: &str) -> Result<()> {
         let command = self
             .config
             .workers
             .get(role_id)
             .ok_or_else(|| Error::new("mesh_config_invalid", format!("no worker {role_id}")))?;
-        let link = spawn_link(command)?;
-        if let Some(mut old) = self.links.insert(role_id.to_owned(), link) {
-            let _ = old.child.kill();
-        }
-        Ok(())
+        self.links
+            .entry(role_id.to_owned())
+            .or_insert_with(RoleLinks::new)
+            .spawn(command)
     }
 
+    /// Sign and send to the role's current generation.
     fn send(&mut self, role_id: &str, mut envelope: Envelope, payload: &str) -> Result<String> {
         envelope.key_id.clone_from(&self.config.coordinator_key_id);
         envelope::sign(&mut envelope, &self.key)?;
@@ -191,22 +234,21 @@ impl Mesh for ExecMesh {
         };
         let line = serde_json::to_string(&wire)
             .map_err(|e| Error::new("envelope_invalid", e.to_string()))?;
-        if let Some(link) = self.links.get_mut(role_id) {
+        if let Some((_, stdin)) = self
+            .links
+            .get_mut(role_id)
+            .and_then(|l| l.children.last_mut())
+        {
             // A dead worker shows up on the next receive as a closed link.
-            let _ = writeln!(link.stdin, "{line}").and_then(|()| link.stdin.flush());
+            let _ = writeln!(stdin, "{line}").and_then(|()| stdin.flush());
         }
         Ok(line)
     }
 
     fn recv(&mut self, role_id: &str, timeout: Duration) -> Inbound {
-        let Some(link) = self.links.get(role_id) else {
-            return Inbound::Closed;
-        };
-        match link.lines.recv_timeout(timeout) {
-            Ok(text) => Inbound::Line(text.trim_end().to_owned()),
-            Err(RecvTimeoutError::Timeout) => Inbound::TimedOut,
-            Err(RecvTimeoutError::Disconnected) => Inbound::Closed,
-        }
+        self.links
+            .get(role_id)
+            .map_or(Inbound::Closed, |l| l.recv(timeout))
     }
 
     fn artifact(&mut self, digest: &str) -> Option<Vec<u8>> {
@@ -220,9 +262,9 @@ impl Mesh for ExecMesh {
 
 impl Drop for ExecMesh {
     fn drop(&mut self) {
-        for link in self.links.values_mut() {
-            let _ = link.child.kill();
-            let _ = link.child.wait();
+        for (child, _) in self.links.values_mut().flat_map(|l| l.children.iter_mut()) {
+            let _ = child.kill();
+            let _ = child.wait();
         }
     }
 }

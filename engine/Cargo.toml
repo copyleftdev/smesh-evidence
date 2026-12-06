@@ -39,6 +39,7 @@ mutant-arbitrary-candidate = []
 mutant-no-depth-repair = []
 mutant-missing-audience-check = []
 mutant-unreached-branch-complete = []
+mutant-fence-not-bumped = []
 
 [lints.rust]
 unsafe_code = "forbid"
