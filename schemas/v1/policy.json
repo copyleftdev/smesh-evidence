@@ -137,6 +137,24 @@
       "description": "Frontier order: best_first (default; one pool ranked by score, then depth, with depth repair), scent (baseline within a breadth-first level) or discovery (breadth-first ablation).",
       "default": "best_first"
     },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "RFC-0002 step 3 for live runs. Every address a hop resolves to is judged; special-purpose space is refused unless an exact CIDR block here exempts it.",
+      "required": [
+        "allow_addresses"
+      ],
+      "properties": {
+        "allow_addresses": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-fA-F:.]+/[0-9]{1,3}$"
+          }
+        }
+      }
+    },
     "mesh": {
       "type": "object",
       "additionalProperties": false,

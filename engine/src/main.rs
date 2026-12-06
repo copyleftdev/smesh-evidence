@@ -2,6 +2,8 @@
 //!
 //!   smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR
 //!       [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...]
+//!   smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR
+//!       [--router 'PROGRAM ARGS'] --live [--hosts HOSTS.json] [--ca CA.pem]
 //!   smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR --mesh MESH.json
 //!   smesh-evidence worker ... (see worker.rs)
 //!   smesh-evidence quic-bridge -- WORKER... (see quic.rs)
@@ -14,6 +16,7 @@ use std::process::ExitCode;
 use smesh_evidence::adapter::ExecFetcher;
 use smesh_evidence::envelope_cli;
 use smesh_evidence::error::{Error, Result, fail};
+use smesh_evidence::live::{LiveFetcher, Resolver};
 use smesh_evidence::mesh::ExecMesh;
 use smesh_evidence::policy::Policy;
 use smesh_evidence::request::RunRequest;
@@ -22,7 +25,8 @@ use smesh_evidence::state::{execute, execute_mesh, persist, read_bounded, replay
 use smesh_evidence::{a2a, quic, worker};
 
 const USAGE: &str = "usage: smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR \
-                     [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...] | run ... --mesh MESH.json | \
+                     [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...] | run ... --live [--hosts F] [--ca F] | \
+                     run ... --mesh MESH.json | \
                      worker ... | replay --state-dir DIR | envelope sign|verify ...";
 
 fn flag(args: &[String], name: &str) -> Result<String> {
@@ -89,6 +93,9 @@ fn run(args: &[String]) -> Result<String> {
             &PathBuf::from(flag(args, "--mesh")?),
         );
     }
+    if args.iter().any(|a| a == "--live") {
+        return run_live(args, &run_path, &policy_path, &state);
+    }
     let exec_at = args
         .iter()
         .position(|a| a == "--exec")
@@ -105,6 +112,34 @@ fn run(args: &[String]) -> Result<String> {
     let provider = router_provider(args, exec_at, &policy)?;
     let (sealed, artifacts) = execute(&request, &policy, fetcher, provider)?;
     persist(&state, &run_bytes, &policy_bytes, &sealed, &artifacts)?;
+    Ok(sealed.report)
+}
+
+/// A live run: the built-in HTTP(S) adapter, every hop resolved, judged and pinned by the
+/// kernel (RFC-0002 step 3). `--hosts` replaces the system resolver with a fixed file and
+/// `--ca` adds a trust anchor; both exist for local witnesses.
+fn run_live(
+    args: &[String],
+    run_path: &std::path::Path,
+    policy_path: &std::path::Path,
+    state: &std::path::Path,
+) -> Result<String> {
+    let run_bytes = read_bounded(run_path)?;
+    let policy_bytes = read_bounded(policy_path)?;
+    let request = RunRequest::from_json(&run_bytes)?;
+    let policy = Policy::load(&policy_bytes, &request)?;
+    if policy.mesh.is_some() {
+        return fail("usage", "--live is for single-process runs");
+    }
+    let resolver = match flag(args, "--hosts") {
+        Ok(path) => Resolver::hosts(&PathBuf::from(path))?,
+        Err(_) => Resolver::System,
+    };
+    let ca = flag(args, "--ca").ok().map(PathBuf::from);
+    let fetcher = LiveFetcher::new(resolver, policy.size_cap_bytes, ca.as_deref())?;
+    let provider = router_provider(args, args.len(), &policy)?;
+    let (sealed, artifacts) = execute(&request, &policy, fetcher, provider)?;
+    persist(state, &run_bytes, &policy_bytes, &sealed, &artifacts)?;
     Ok(sealed.report)
 }
 

@@ -101,6 +101,75 @@ impl Journal {
     }
 }
 
+/// A live hop's recorded resolution: `host:port` and every address it judged.
+fn resolution(detail: &Value) -> Result<Option<(String, Vec<std::net::IpAddr>)>> {
+    let Some(host) = detail.get("host").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    let addresses = detail
+        .get("addresses")
+        .and_then(Value::as_array)
+        .ok_or_else(|| Error::new("journal_invalid", "addresses"))?
+        .iter()
+        .map(|a| {
+            a.as_str()
+                .and_then(|s| s.parse::<std::net::IpAddr>().ok())
+                .ok_or_else(|| Error::new("journal_invalid", "address"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Some((host.to_owned(), addresses)))
+}
+
+/// The response one `operation_settled` record describes, keyed by (url, attempt).
+fn settled(
+    detail: &Value,
+    artifacts: &BTreeMap<String, Vec<u8>>,
+) -> Result<((String, u32), Response)> {
+    let digest = detail
+        .get("body_sha256")
+        .unwrap_or(&Value::Null)
+        .as_str()
+        .unwrap_or_default();
+    let hex = digest.strip_prefix("sha256:").unwrap_or_default();
+    let body = artifacts
+        .get(hex)
+        .ok_or_else(|| Error::new("artifact_missing", digest))?;
+    if sha256_hex(body) != hex {
+        return fail("artifact_digest_mismatch", digest.to_owned());
+    }
+    let response = Response {
+        status: field_u16(detail, "status")?,
+        body: body.clone(),
+        location: detail
+            .get("location")
+            .unwrap_or(&Value::Null)
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        retry_after: u32::try_from(field_u64(detail, "retry_after")?)
+            .or_else(|e| fail("journal_invalid", e.to_string()))?,
+        declared: detail
+            .get("declared")
+            .unwrap_or(&Value::Null)
+            .as_i64()
+            .ok_or_else(|| Error::new("journal_invalid", "declared"))?,
+        captured_at: detail
+            .get("captured_at")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+    };
+    let url = detail
+        .get("url")
+        .unwrap_or(&Value::Null)
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let attempt = u32::try_from(field_u64(detail, "attempt")?)
+        .or_else(|e| fail("journal_invalid", e.to_string()))?;
+    Ok(((url, attempt), response))
+}
+
 /// Rebuild the responses a run observed from its journal and artifacts.
 pub fn replay_fetcher(
     journal: &str,
@@ -118,6 +187,15 @@ pub fn replay_fetcher(
             .and_then(|e| e.get("kind"))
             .and_then(Value::as_str);
         let detail = record.get("detail").unwrap_or(&Value::Null);
+        if matches!(kind, Some("operation_dispatched" | "address_refused"))
+            && let Some((host, addresses)) = resolution(detail)?
+        {
+            replay
+                .resolved
+                .entry(host)
+                .or_default()
+                .push_back(addresses);
+        }
         if kind == Some("operation_uncertain") {
             let (key, code) = uncertain(detail)?;
             let _ = replay.uncertain.insert(key, code);
@@ -126,49 +204,8 @@ pub fn replay_fetcher(
         if kind != Some("operation_settled") {
             continue;
         }
-        let digest = detail
-            .get("body_sha256")
-            .unwrap_or(&Value::Null)
-            .as_str()
-            .unwrap_or_default();
-        let hex = digest.strip_prefix("sha256:").unwrap_or_default();
-        let body = artifacts
-            .get(hex)
-            .ok_or_else(|| Error::new("artifact_missing", digest))?;
-        if sha256_hex(body) != hex {
-            return fail("artifact_digest_mismatch", digest.to_owned());
-        }
-        let response = Response {
-            status: field_u16(detail, "status")?,
-            body: body.clone(),
-            location: detail
-                .get("location")
-                .unwrap_or(&Value::Null)
-                .as_str()
-                .unwrap_or_default()
-                .to_owned(),
-            retry_after: u32::try_from(field_u64(detail, "retry_after")?)
-                .or_else(|e| fail("journal_invalid", e.to_string()))?,
-            declared: detail
-                .get("declared")
-                .unwrap_or(&Value::Null)
-                .as_i64()
-                .ok_or_else(|| Error::new("journal_invalid", "declared"))?,
-            captured_at: detail
-                .get("captured_at")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-        };
-        let url = detail
-            .get("url")
-            .unwrap_or(&Value::Null)
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        let attempt = u32::try_from(field_u64(detail, "attempt")?)
-            .or_else(|e| fail("journal_invalid", e.to_string()))?;
-        let _ = replay.recorded.insert((url, attempt), response);
+        let (key, response) = settled(detail, artifacts)?;
+        let _ = replay.recorded.insert(key, response);
     }
     Ok(replay)
 }

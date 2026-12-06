@@ -152,5 +152,19 @@
   "requirement": "Over A2A, a remote task state never stands in for a signed result: a task the remote marks completed without a verified result leaves its assignment lost and its grant reserved, and a peer whose Agent Card does not offer A2A version 1.0 over JSON-RPC is never sent a task.",
   "mutation": "a2a_status_trusted",
   "gate": "S3"
+ },
+ {
+  "id": "SMEV-023",
+  "rfc": "RFC-0002",
+  "requirement": "A live hop whose host resolves to any special-purpose address (private, shared, loopback, link-local and so the metadata address, documentation, benchmarking, unique-local, multicast or reserved) that the policy does not exempt by exact CIDR block is refused before a ticket is reserved, and no request reaches that host.",
+  "mutation": "first_record_only",
+  "gate": "S3"
+ },
+ {
+  "id": "SMEV-024",
+  "rfc": "RFC-0002",
+  "requirement": "A live fetch connects only to the address the kernel judged for that hop: the adapter never resolves a name itself, so a DNS answer that changes after the check (rebinding) cannot direct a request to an unjudged address.",
+  "mutation": "address_not_pinned",
+  "gate": "S3"
  }
 ]

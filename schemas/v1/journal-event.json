@@ -50,7 +50,8 @@
         "cancel_requested",
         "run_sealed",
         "signal_sent",
-        "envelope_rejected"
+        "envelope_rejected",
+        "address_refused"
       ]
     },
     "task_id": {

@@ -89,6 +89,10 @@ Slice 5 qualifies SMEV-022, the local A2A adapter. `smesh-evidence a2a-bridge` s
 
 M2's exit evidence is met: signed, replay-protected admission (SMEV-011); a stale worker fenced (SMEV-020); both required branches recorded when one misses the shared signal (SMEV-012); the root cap held in every scenario on every transport; local QUIC (SMEV-021) and A2A (SMEV-022) adapters. Cross-host handoff stays disabled until the M4 operator work.
 
+## Live fetch adapter (#61, between M2 and M3)
+
+RFC-0002 placed live adapters in M2, which closed without one. Slice 1 adds the built-in live HTTP(S) adapter and RFC-0002 step 3: every live hop is resolved, refused if any address is special-purpose and not exempted (SMEV-023), and otherwise pinned so the adapter connects only to the judged address (SMEV-024). `tools/live_check.py` witnesses both against real local servers and kills `first_record_only` and `address_not_pinned`. Still open under #61: per-origin pacing and durable circuits, and the live Wayback CDX adapter.
+
 ## Exits
 
 | Milestone | Build | Exit evidence | Requirements |

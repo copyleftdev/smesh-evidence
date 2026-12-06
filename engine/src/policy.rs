@@ -57,6 +57,16 @@ pub struct Policy {
     /// One mesh with explicitly assigned roles (RFC-0006). Absent: a single-process run.
     #[serde(default)]
     pub mesh: Option<MeshPolicy>,
+    /// Live-fetch address policy (RFC-0002 step 3). Absent: no exemptions.
+    #[serde(default)]
+    pub network: Option<NetworkPolicy>,
+}
+
+/// Exact CIDR blocks exempted from the special-purpose refusal, in the policy digest.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NetworkPolicy {
+    pub allow_addresses: Vec<String>,
 }
 
 /// One SMESH of roles, each a separate worker with a pinned signing key.
@@ -160,7 +170,23 @@ impl Policy {
         let policy: Self =
             serde_json::from_slice(bytes).or_else(|e| fail("policy_invalid", e.to_string()))?;
         policy.validate(run)?;
+        let _ = policy.exemptions()?;
         Ok(policy)
+    }
+
+    /// The exempted blocks, parsed. At most `address::MAX_EXEMPTIONS`.
+    pub fn exemptions(&self) -> Result<Vec<crate::address::Block>> {
+        let listed = self
+            .network
+            .as_ref()
+            .map_or(&[][..], |n| n.allow_addresses.as_slice());
+        if listed.len() > crate::address::MAX_EXEMPTIONS {
+            return fail("policy_invalid", "too many allow_addresses");
+        }
+        listed
+            .iter()
+            .map(|b| crate::address::Block::parse(b))
+            .collect()
     }
 
     fn validate(&self, run: &RunRequest) -> Result<()> {
