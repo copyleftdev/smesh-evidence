@@ -158,6 +158,13 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         Ok(Candidate::new(self.candidates, url, anchor, depth))
     }
 
+    fn score(&self, candidate: &Candidate, unmet: &BTreeSet<String>) -> u64 {
+        if self.policy.frontier_order == "discovery" {
+            return 0;
+        }
+        self.scorer.score(candidate, unmet)
+    }
+
     fn unmet(&self) -> BTreeSet<String> {
         let met: BTreeSet<&str> = self.evidence.iter().map(|e| e.facet_id.as_str()).collect();
         self.run
@@ -179,7 +186,7 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         let mut ranked: Vec<(u64, u64, usize)> = level
             .iter()
             .enumerate()
-            .map(|(i, c)| (self.scorer.score(c, &unmet), c.id, i))
+            .map(|(i, c)| (self.score(c, &unmet), c.id, i))
             .collect();
         ranked.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let baseline = ranked.first().map_or(0, |r| r.2);
