@@ -73,7 +73,21 @@ pub struct NetworkPolicy {
     /// Step 5 per-origin circuit. Required for a live run; operator configuration.
     #[serde(default)]
     pub circuit: Option<Circuit>,
+    /// Connection waits. Required for a live run; operator configuration.
+    #[serde(default)]
+    pub timeouts: Option<Timeouts>,
 }
+
+/// How long a live connection may take to open, and to make progress once open.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Timeouts {
+    pub connect_ms: u64,
+    pub io_ms: u64,
+}
+
+/// Bound on either timeout: an input bound, not tuned ([C]).
+pub const MAX_TIMEOUT_MS: u64 = 600_000;
 
 /// Per-origin spacing and the most a `Retry-After` may ask the run to wait.
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -223,23 +237,27 @@ impl Policy {
                 && c.cooldown_ms <= MAX_COOLDOWN_MS
                 && (1..=u32::try_from(MAX_CIRCUIT_COUNT).unwrap_or(u32::MAX)).contains(&c.probes)
         });
-        if !(pacing_ok && circuit_ok) {
+        let timeouts_ok = network.and_then(|n| n.timeouts).is_none_or(|t| {
+            (1..=MAX_TIMEOUT_MS).contains(&t.connect_ms) && (1..=MAX_TIMEOUT_MS).contains(&t.io_ms)
+        });
+        if !(pacing_ok && circuit_ok && timeouts_ok) {
             return fail("policy_invalid", "network pacing or circuit out of bounds");
         }
         Ok(())
     }
 
-    /// Step 5 settings for a live run, which must state both.
-    pub fn step5(&self) -> Result<(Pacing, Circuit)> {
+    /// Settings a live run must state: pacing, circuit and timeouts.
+    pub fn live(&self) -> Result<(Pacing, Circuit, Timeouts)> {
         let network = self.network.as_ref();
         match (
             network.and_then(|n| n.pacing),
             network.and_then(|n| n.circuit),
+            network.and_then(|n| n.timeouts),
         ) {
-            (Some(pacing), Some(circuit)) => Ok((pacing, circuit)),
+            (Some(pacing), Some(circuit), Some(timeouts)) => Ok((pacing, circuit, timeouts)),
             _ => fail(
                 "policy_invalid",
-                "a live run needs network.pacing and network.circuit",
+                "a live run needs network.pacing, network.circuit and network.timeouts",
             ),
         }
     }

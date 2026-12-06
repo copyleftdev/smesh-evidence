@@ -23,6 +23,9 @@ pub const EXTRACTOR: &str = "markdown-links-v1";
 const RETRYABLE: [u16; 3] = [429, 500, 503];
 /// Adapter errors after which delivery of the request is unknown.
 pub const ADAPTER_FAULTS: [&str; 2] = ["adapter_io", "adapter_protocol"];
+/// Faults of one live connection (timeout, refused or reset connection, TLS failure, a
+/// malformed response). They end that attempt only: the adapter itself is sound.
+pub const URL_FAULTS: [&str; 3] = ["fetch_timeout", "fetch_io", "fetch_protocol"];
 
 /// One verified excerpt bound to an artifact and byte range.
 #[derive(Debug, Clone)]
@@ -570,6 +573,12 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             if refused {
                 return Ok(None);
             }
+            if response.status == 0 {
+                continue; // a connection fault (`fetch_uncertain`): try again if allowed
+            }
+            if self.denied.get(target) == Some(&"fetch_uncertain") {
+                let _ = self.denied.remove(target);
+            }
             let complete = response.declared < 0
                 || u64::try_from(response.declared).ok() == u64::try_from(response.body.len()).ok();
             if REDIRECTS.contains(&response.status) || (response.status == 200 && complete) {
@@ -712,14 +721,14 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             .append("operation_dispatched", self.now, Some(&op), &dispatched)?;
         let response = match self.fetcher.fetch(target, attempt, pin) {
             Ok(response) => response,
-            Err(e) if ADAPTER_FAULTS.contains(&e.code) => {
+            Err(e) if ADAPTER_FAULTS.contains(&e.code) || URL_FAULTS.contains(&e.code) => {
                 // Delivery unknown: the ticket stays reserved (RFC-0003 SMEV-006).
                 self.ledger.abandon(ticket.op)?;
                 let uncertain = json!({ "url": target, "attempt": attempt, "error": e.code });
                 let _ =
                     self.journal
                         .append("operation_uncertain", self.now, Some(&op), &uncertain)?;
-                return fail("adapter_failed", e.detail);
+                return self.after_fault(target, e);
             }
             Err(e) => return Err(e),
         };
@@ -879,6 +888,25 @@ impl<'a, F: Fetcher> Engine<'a, F> {
     #[cfg(feature = "mutant-first-record-only")]
     fn verdict(&self, addresses: &[std::net::IpAddr]) -> Verdict {
         address::judge(addresses.get(..1).unwrap_or_default(), &self.exempt)
+    }
+
+    /// A broken adapter ends the run. A fault of one live connection ends only this
+    /// attempt: the URL may be retried, and fails as `fetch_uncertain` if none succeeds.
+    #[cfg(not(feature = "mutant-fault-ends-run"))]
+    fn after_fault(&mut self, target: &str, e: Error) -> Result<(Response, bool)> {
+        if !URL_FAULTS.contains(&e.code) {
+            return fail("adapter_failed", e.detail);
+        }
+        let _ = self.denied.insert(target.to_owned(), "fetch_uncertain");
+        Ok((refusal(), false))
+    }
+
+    /// Planted defect: a fault of one live connection ends the whole run (RFC-0003
+    /// SMEV-028), as every adapter fault did before live fetching.
+    #[cfg(feature = "mutant-fault-ends-run")]
+    #[allow(clippy::unnecessary_wraps, clippy::unused_self)]
+    fn after_fault(&mut self, _target: &str, e: Error) -> Result<(Response, bool)> {
+        fail("adapter_failed", e.detail)
     }
 
     /// Why a URL was refused before dispatch (steps 3 and 5), if it was.

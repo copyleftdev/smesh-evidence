@@ -98,7 +98,8 @@ def documents(port):
                           "pacing": {"min_interval_ms": INTERVAL_MS,
                                      "retry_after_ceiling_s": CEILING_S},
                           "circuit": {"consecutive_failures": FAILURES, "cooldown_ms": 60000,
-                                      "probes": 1, "consecutive_successes": 1}}}
+                                      "probes": 1, "consecutive_successes": 1},
+                          "timeouts": {"connect_ms": 5000, "io_ms": 5000}}}
     policy_bytes = json.dumps(policy, indent=1, sort_keys=True).encode()
     origins = sorted({f"http://{host}:{port}" for host, _, _, _ in CASES.values()})
     run = {"contract_version": "0.1", "run_id": "live-pacing-01",

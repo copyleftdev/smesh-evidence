@@ -35,8 +35,9 @@ impl std::error::Error for HopFailure {}
 type Breaker = CircuitBreaker<DefaultPolicy, HopFailure>;
 
 /// Whether a response counts against its origin's circuit.
+/// Status 0 stands for a connection fault (timeout, refused, reset, TLS, malformed).
 pub fn is_failure(status: u16) -> bool {
-    matches!(status, 401 | 403 | 429) || (500..600).contains(&status)
+    matches!(status, 0 | 401 | 403 | 429) || (500..600).contains(&status)
 }
 
 /// One breaker per origin, created on first use.
@@ -174,7 +175,7 @@ mod tests {
 
     #[test]
     fn statuses_that_count() {
-        for status in [401, 403, 429, 500, 503, 599] {
+        for status in [0, 401, 403, 429, 500, 503, 599] {
             assert!(is_failure(status), "{status}");
         }
         for status in [200, 301, 304, 404, 410] {

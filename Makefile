@@ -22,4 +22,5 @@ check:
 	$(PYTHON) tools/mesh_check.py
 	$(PYTHON) tools/live_check.py
 	$(PYTHON) tools/pacing_check.py
+	$(PYTHON) tools/fault_check.py
 	$(PYTHON) -m unittest discover -s tools -p 'test_*.py'

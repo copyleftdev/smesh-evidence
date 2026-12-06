@@ -53,6 +53,7 @@ mutant-address-not-pinned = []
 mutant-circuit-ignored = []
 mutant-wait-skipped = []
 mutant-retry-after-clamped = []
+mutant-fault-ends-run = []
 
 [lints.rust]
 unsafe_code = "forbid"

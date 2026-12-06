@@ -124,7 +124,8 @@ def documents(http_port, tls_port):
                           # the way: no spacing, and a circuit no case can open.
                           "pacing": {"min_interval_ms": 0, "retry_after_ceiling_s": 0},
                           "circuit": {"consecutive_failures": 1000, "cooldown_ms": 0,
-                                      "probes": 1, "consecutive_successes": 1}}}
+                                      "probes": 1, "consecutive_successes": 1},
+                          "timeouts": {"connect_ms": 5000, "io_ms": 5000}}}
     policy_bytes = json.dumps(policy, indent=1, sort_keys=True).encode()
     origins = sorted({origin(host) for host, _, _ in CASES.values()} | {origin("meta.test")})
     run = {"contract_version": "0.1", "run_id": "live-address-01",
