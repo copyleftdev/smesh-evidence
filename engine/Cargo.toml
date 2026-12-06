@@ -38,6 +38,7 @@ mutant-content-as-command = []
 mutant-arbitrary-candidate = []
 mutant-no-depth-repair = []
 mutant-missing-audience-check = []
+mutant-unreached-branch-complete = []
 
 [lints.rust]
 unsafe_code = "forbid"

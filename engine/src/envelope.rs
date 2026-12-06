@@ -99,7 +99,7 @@ pub fn sign(envelope: &mut Envelope, key: &SigningKey) -> Result<()> {
     Ok(())
 }
 
-fn is_id(text: &str) -> bool {
+pub fn is_id(text: &str) -> bool {
     let mut chars = text.chars();
     let first_ok = chars.next().is_some_and(|c| c.is_ascii_alphanumeric());
     first_ok
@@ -186,6 +186,19 @@ impl Registry {
             }
         }
         Ok(registry)
+    }
+
+    /// Pinned keys as (key ID, issuer ID, unpadded base64url public key), for the journal.
+    pub fn entries(&self) -> Vec<(String, String, String)> {
+        self.keys
+            .iter()
+            .map(|(k, (i, v))| (k.clone(), i.clone(), URL_SAFE_NO_PAD.encode(v.to_bytes())))
+            .collect()
+    }
+
+    /// The issuer a key is pinned to.
+    pub fn issuer(&self, key_id: &str) -> Option<&str> {
+        self.keys.get(key_id).map(|(i, _)| i.as_str())
     }
 
     pub fn pin(&mut self, key_id: &str, issuer_id: &str, key: VerifyingKey) {

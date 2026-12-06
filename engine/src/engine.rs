@@ -55,12 +55,16 @@ pub struct Engine<'a, F: Fetcher> {
     pub ledger: Ledger,
     pub journal: Journal,
     pub now: i64,
-    deadline: i64,
+    pub deadline: i64,
     robots: BTreeMap<String, Option<Vec<String>>>,
     pub skips: BTreeMap<String, String>,
     pub evidence: Vec<Evidence>,
     pub targets: Vec<Target>,
     pub halted: Option<&'static str>,
+    /// Mesh: facets whose explicit assignment ended without a verified result, and why.
+    pub lost: BTreeMap<String, &'static str>,
+    /// Mesh: a verified worker's own facet state and reasons, when it found no evidence.
+    pub remote: BTreeMap<String, (String, Vec<String>)>,
     scorer: Scorer,
     provider: Option<Box<dyn RouteProvider>>,
     candidates: u64,
@@ -106,6 +110,8 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             evidence: Vec::new(),
             targets,
             halted: None,
+            lost: BTreeMap::new(),
+            remote: BTreeMap::new(),
             scorer: Scorer::new(run),
             provider,
             candidates: 0,
@@ -702,7 +708,7 @@ pub fn find_line(text: &str, target: &Target) -> Option<(usize, usize)> {
 }
 
 #[cfg(not(feature = "mutant-substring-quote"))]
-fn line_matches(line: &str, target: &Target) -> bool {
+pub(crate) fn line_matches(line: &str, target: &Target) -> bool {
     if target.prefix {
         line.starts_with(&target.text)
     } else {
@@ -713,7 +719,7 @@ fn line_matches(line: &str, target: &Target) -> bool {
 /// Planted defect: any line mentioning the facet id or containing the rule text is
 /// accepted, so a quotation counts as the source's own statement (RFC-0004 SMEV-007).
 #[cfg(feature = "mutant-substring-quote")]
-fn line_matches(line: &str, target: &Target) -> bool {
+pub(crate) fn line_matches(line: &str, target: &Target) -> bool {
     line.contains(&target.facet_id) || line.contains(&target.text)
 }
 

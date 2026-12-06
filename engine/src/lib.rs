@@ -6,6 +6,7 @@
 
 pub mod adapter;
 pub mod clock;
+pub mod coordinator;
 pub mod engine;
 pub mod envelope;
 pub mod envelope_cli;
@@ -13,9 +14,11 @@ pub mod error;
 pub mod explore;
 pub mod journal;
 pub mod ledger;
+pub mod mesh;
 pub mod policy;
 pub mod report;
 pub mod request;
 pub mod router;
 pub mod state;
 pub mod url;
+pub mod worker;
