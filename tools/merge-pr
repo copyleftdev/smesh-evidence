@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run from a trusted local checkout with a reviewed gate runner.
 set -euo pipefail
-repo=copyleftdev/smesh-evidence-spec
+repo=copyleftdev/smesh-evidence
 pr=${1:?Supply a pull request number}
 [[ $pr =~ ^[1-9][0-9]*$ ]]
 metadata=$(gh pr view "$pr" -R "$repo" --json body,headRefOid,baseRefName,isCrossRepository,isDraft)

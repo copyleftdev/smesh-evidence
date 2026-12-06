@@ -1,4 +1,4 @@
-# smesh-evidence-spec
+# smesh-evidence
 
 **Follow the branches. Bring back proof.**
 
