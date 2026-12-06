@@ -59,7 +59,8 @@ Slice 1 adds the router port:
 - **Recall:** with topics in the gym questions, mean recall over the 1/4, 1/2 and 3/4 budget fractions rose from 38.6% to 64.0%. Exhaustive cost is unchanged.
 - **Provider port:** on close calls the engine can consult an exec provider (`--router`), with a wall-clock timeout, a model-attempt charge, a `route_chosen` journal record and replay from the journal.
 - **SMEV-010:** qualified by `tools/router_check.py`, which kills `arbitrary_candidate`.
-- **SMEV-018 (slice 3):** the opt-in `best_first` frontier, with depth repair, passes the exhaustive 300-world gym check, and `no_depth_repair` is killed.
+- **SMEV-018 (slice 3):** the `best_first` frontier, with depth repair, passes the exhaustive 300-world gym check, and `no_depth_repair` is killed.
+- **Slice 4:** a second preregistered holdout made `best_first` the default. Recall at half budget rose from 66.9% to 92.2%, deep worlds from 8.7% to 80.5%, with no shape harmed ([docs/results/frontier-holdout.md](../docs/results/frontier-holdout.md)).
 
 Slice 2 runs the preregistered held-out comparison ([docs/decisions/routing-comparison.md](../docs/decisions/routing-comparison.md), committed before the run). It compares discovery order, the scent baseline and the baseline plus a contrarian fake provider on 300 fresh holdout worlds with identical inputs.
 
@@ -67,7 +68,7 @@ Slice 2 runs the preregistered held-out comparison ([docs/decisions/routing-comp
 - **Recall at half budget:** 36.0%, 65.0% and 40.0% respectively.
 - **Shape:** the baseline's gain is confined to wide and mixed worlds; deep worlds stay at about 9% for every arm ([docs/results/m1-routing-holdout.md](../docs/results/m1-routing-holdout.md)).
 
-M1's exit list is met with a fake provider: deterministic admission, fallback on every failure class, and the held-out comparison. Two items are open: a real provider adapter under its own preregistration, and a frontier that can dive in deep worlds.
+M1's exit list is met with a fake provider: deterministic admission, fallback on every failure class, and the held-out comparison. The deep-world gap is closed by the best-first frontier (slices 3–4). One item is open: a real provider adapter under its own preregistration and a fresh holdout nonce.
 
 ## Exits
 

@@ -1,0 +1,3087 @@
+{
+ "comparison": "frontier",
+ "nonce": "d26f87390c136fe4b9ac168277b44254",
+ "router": {
+  "confidence_floor": 0.5,
+  "margin": 0,
+  "shortlist": 8,
+  "timeout_ms": 200
+ },
+ "rows": [
+  {
+   "budget": 214,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 0
+  },
+  {
+   "budget": 190,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 1
+  },
+  {
+   "budget": 132,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 2
+  },
+  {
+   "budget": 7,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 3
+  },
+  {
+   "budget": 106,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 4
+  },
+  {
+   "budget": 15,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 1
+   },
+   "shape": "mixed",
+   "world": 5
+  },
+  {
+   "budget": 51,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 6
+  },
+  {
+   "budget": 47,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 7
+  },
+  {
+   "budget": 23,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 8
+  },
+  {
+   "budget": 40,
+   "findable": 2,
+   "found": {
+    "B": 1,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 9
+  },
+  {
+   "budget": 54,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 10
+  },
+  {
+   "budget": 149,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 11
+  },
+  {
+   "budget": 50,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 12
+  },
+  {
+   "budget": 55,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 13
+  },
+  {
+   "budget": 11,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 1
+   },
+   "shape": "deep",
+   "world": 14
+  },
+  {
+   "budget": 8,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 15
+  },
+  {
+   "budget": 72,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 16
+  },
+  {
+   "budget": 22,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 17
+  },
+  {
+   "budget": 18,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 18
+  },
+  {
+   "budget": 36,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 19
+  },
+  {
+   "budget": 23,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 20
+  },
+  {
+   "budget": 99,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 21
+  },
+  {
+   "budget": 14,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 22
+  },
+  {
+   "budget": 11,
+   "findable": 4,
+   "found": {
+    "B": 1,
+    "E": 1
+   },
+   "shape": "deep",
+   "world": 23
+  },
+  {
+   "budget": 74,
+   "findable": 3,
+   "found": {
+    "B": 1,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 24
+  },
+  {
+   "budget": 19,
+   "findable": 4,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 25
+  },
+  {
+   "budget": 80,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 26
+  },
+  {
+   "budget": 157,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 27
+  },
+  {
+   "budget": 194,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 28
+  },
+  {
+   "budget": 33,
+   "findable": 4,
+   "found": {
+    "B": 2,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 29
+  },
+  {
+   "budget": 57,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 30
+  },
+  {
+   "budget": 10,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 31
+  },
+  {
+   "budget": 7,
+   "findable": 1,
+   "found": {
+    "B": 1,
+    "E": 0
+   },
+   "shape": "deep",
+   "world": 32
+  },
+  {
+   "budget": 93,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 33
+  },
+  {
+   "budget": 135,
+   "findable": 4,
+   "found": {
+    "B": 1,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 34
+  },
+  {
+   "budget": 88,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 35
+  },
+  {
+   "budget": 176,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 36
+  },
+  {
+   "budget": 14,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 37
+  },
+  {
+   "budget": 85,
+   "findable": 4,
+   "found": {
+    "B": 3,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 38
+  },
+  {
+   "budget": 55,
+   "findable": 4,
+   "found": {
+    "B": 1,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 39
+  },
+  {
+   "budget": 123,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 40
+  },
+  {
+   "budget": 12,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 41
+  },
+  {
+   "budget": 10,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 42
+  },
+  {
+   "budget": 155,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 43
+  },
+  {
+   "budget": 244,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 44
+  },
+  {
+   "budget": 57,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 45
+  },
+  {
+   "budget": 140,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 46
+  },
+  {
+   "budget": 193,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 47
+  },
+  {
+   "budget": 45,
+   "findable": 2,
+   "found": {
+    "B": 1,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 48
+  },
+  {
+   "budget": 8,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 49
+  },
+  {
+   "budget": 64,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 50
+  },
+  {
+   "budget": 43,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 51
+  },
+  {
+   "budget": 7,
+   "findable": 3,
+   "found": {
+    "B": 2,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 52
+  },
+  {
+   "budget": 18,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 53
+  },
+  {
+   "budget": 43,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 54
+  },
+  {
+   "budget": 6,
+   "findable": 2,
+   "found": {
+    "B": 1,
+    "E": 0
+   },
+   "shape": "deep",
+   "world": 55
+  },
+  {
+   "budget": 32,
+   "findable": 3,
+   "found": {
+    "B": 2,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 56
+  },
+  {
+   "budget": 61,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 57
+  },
+  {
+   "budget": 95,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 58
+  },
+  {
+   "budget": 81,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 59
+  },
+  {
+   "budget": 187,
+   "findable": 2,
+   "found": {
+    "B": 1,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 60
+  },
+  {
+   "budget": 24,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 61
+  },
+  {
+   "budget": 35,
+   "findable": 4,
+   "found": {
+    "B": 3,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 62
+  },
+  {
+   "budget": 81,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 63
+  },
+  {
+   "budget": 20,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 64
+  },
+  {
+   "budget": 113,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 65
+  },
+  {
+   "budget": 16,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 66
+  },
+  {
+   "budget": 69,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 67
+  },
+  {
+   "budget": 36,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 68
+  },
+  {
+   "budget": 61,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 69
+  },
+  {
+   "budget": 23,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 70
+  },
+  {
+   "budget": 16,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 1
+   },
+   "shape": "deep",
+   "world": 71
+  },
+  {
+   "budget": 41,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 72
+  },
+  {
+   "budget": 103,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 73
+  },
+  {
+   "budget": 122,
+   "findable": 2,
+   "found": {
+    "B": 1,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 74
+  },
+  {
+   "budget": 28,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 75
+  },
+  {
+   "budget": 37,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 76
+  },
+  {
+   "budget": 31,
+   "findable": 2,
+   "found": {
+    "B": 1,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 77
+  },
+  {
+   "budget": 195,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 78
+  },
+  {
+   "budget": 63,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 79
+  },
+  {
+   "budget": 56,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 80
+  },
+  {
+   "budget": 15,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 81
+  },
+  {
+   "budget": 22,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 82
+  },
+  {
+   "budget": 85,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 83
+  },
+  {
+   "budget": 34,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 84
+  },
+  {
+   "budget": 65,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 85
+  },
+  {
+   "budget": 13,
+   "findable": 4,
+   "found": {
+    "B": 3,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 86
+  },
+  {
+   "budget": 13,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 1
+   },
+   "shape": "deep",
+   "world": 87
+  },
+  {
+   "budget": 167,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 88
+  },
+  {
+   "budget": 25,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 89
+  },
+  {
+   "budget": 20,
+   "findable": 4,
+   "found": {
+    "B": 1,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 90
+  },
+  {
+   "budget": 10,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 1
+   },
+   "shape": "deep",
+   "world": 91
+  },
+  {
+   "budget": 25,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 92
+  },
+  {
+   "budget": 42,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 93
+  },
+  {
+   "budget": 89,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 94
+  },
+  {
+   "budget": 62,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 95
+  },
+  {
+   "budget": 162,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 96
+  },
+  {
+   "budget": 214,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 97
+  },
+  {
+   "budget": 118,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 98
+  },
+  {
+   "budget": 8,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 0
+   },
+   "shape": "deep",
+   "world": 99
+  },
+  {
+   "budget": 68,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 100
+  },
+  {
+   "budget": 53,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 101
+  },
+  {
+   "budget": 53,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 102
+  },
+  {
+   "budget": 99,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 103
+  },
+  {
+   "budget": 31,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 104
+  },
+  {
+   "budget": 218,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 105
+  },
+  {
+   "budget": 68,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 106
+  },
+  {
+   "budget": 21,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 107
+  },
+  {
+   "budget": 57,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 108
+  },
+  {
+   "budget": 16,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 109
+  },
+  {
+   "budget": 13,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 110
+  },
+  {
+   "budget": 26,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 111
+  },
+  {
+   "budget": 96,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 112
+  },
+  {
+   "budget": 76,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 113
+  },
+  {
+   "budget": 122,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 114
+  },
+  {
+   "budget": 56,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 115
+  },
+  {
+   "budget": 10,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 116
+  },
+  {
+   "budget": 52,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 117
+  },
+  {
+   "budget": 85,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 118
+  },
+  {
+   "budget": 8,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 119
+  },
+  {
+   "budget": 156,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 120
+  },
+  {
+   "budget": 66,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 121
+  },
+  {
+   "budget": 104,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 122
+  },
+  {
+   "budget": 23,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 123
+  },
+  {
+   "budget": 200,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 124
+  },
+  {
+   "budget": 36,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 125
+  },
+  {
+   "budget": 45,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 126
+  },
+  {
+   "budget": 64,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 127
+  },
+  {
+   "budget": 39,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 128
+  },
+  {
+   "budget": 58,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 129
+  },
+  {
+   "budget": 6,
+   "findable": 1,
+   "found": {
+    "B": 0,
+    "E": 0
+   },
+   "shape": "deep",
+   "world": 130
+  },
+  {
+   "budget": 8,
+   "findable": 4,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 131
+  },
+  {
+   "budget": 55,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 132
+  },
+  {
+   "budget": 174,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 133
+  },
+  {
+   "budget": 74,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 134
+  },
+  {
+   "budget": 32,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 1
+   },
+   "shape": "deep",
+   "world": 135
+  },
+  {
+   "budget": 9,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 0
+   },
+   "shape": "deep",
+   "world": 136
+  },
+  {
+   "budget": 123,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 137
+  },
+  {
+   "budget": 17,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 138
+  },
+  {
+   "budget": 19,
+   "findable": 4,
+   "found": {
+    "B": 3,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 139
+  },
+  {
+   "budget": 118,
+   "findable": 3,
+   "found": {
+    "B": 1,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 140
+  },
+  {
+   "budget": 35,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 141
+  },
+  {
+   "budget": 151,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 142
+  },
+  {
+   "budget": 38,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 143
+  },
+  {
+   "budget": 70,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 144
+  },
+  {
+   "budget": 22,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 145
+  },
+  {
+   "budget": 33,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 146
+  },
+  {
+   "budget": 34,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 147
+  },
+  {
+   "budget": 18,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 148
+  },
+  {
+   "budget": 59,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 149
+  },
+  {
+   "budget": 53,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 150
+  },
+  {
+   "budget": 37,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 151
+  },
+  {
+   "budget": 117,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 152
+  },
+  {
+   "budget": 27,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 153
+  },
+  {
+   "budget": 10,
+   "findable": 2,
+   "found": {
+    "B": 1,
+    "E": 0
+   },
+   "shape": "deep",
+   "world": 154
+  },
+  {
+   "budget": 78,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 155
+  },
+  {
+   "budget": 35,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 156
+  },
+  {
+   "budget": 160,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 157
+  },
+  {
+   "budget": 171,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 158
+  },
+  {
+   "budget": 20,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 0
+   },
+   "shape": "deep",
+   "world": 159
+  },
+  {
+   "budget": 173,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 160
+  },
+  {
+   "budget": 22,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 161
+  },
+  {
+   "budget": 8,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 0
+   },
+   "shape": "deep",
+   "world": 162
+  },
+  {
+   "budget": 119,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 163
+  },
+  {
+   "budget": 21,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 164
+  },
+  {
+   "budget": 10,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 1
+   },
+   "shape": "deep",
+   "world": 165
+  },
+  {
+   "budget": 17,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 166
+  },
+  {
+   "budget": 52,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 167
+  },
+  {
+   "budget": 92,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 168
+  },
+  {
+   "budget": 77,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 169
+  },
+  {
+   "budget": 72,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 170
+  },
+  {
+   "budget": 17,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 171
+  },
+  {
+   "budget": 22,
+   "findable": 2,
+   "found": {
+    "B": 1,
+    "E": 1
+   },
+   "shape": "wide",
+   "world": 172
+  },
+  {
+   "budget": 23,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 173
+  },
+  {
+   "budget": 146,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 174
+  },
+  {
+   "budget": 8,
+   "findable": 4,
+   "found": {
+    "B": 2,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 175
+  },
+  {
+   "budget": 19,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 176
+  },
+  {
+   "budget": 22,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 177
+  },
+  {
+   "budget": 26,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 178
+  },
+  {
+   "budget": 20,
+   "findable": 4,
+   "found": {
+    "B": 2,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 179
+  },
+  {
+   "budget": 110,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 180
+  },
+  {
+   "budget": 128,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 181
+  },
+  {
+   "budget": 67,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 182
+  },
+  {
+   "budget": 119,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 183
+  },
+  {
+   "budget": 59,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 184
+  },
+  {
+   "budget": 15,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 185
+  },
+  {
+   "budget": 171,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 186
+  },
+  {
+   "budget": 91,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 187
+  },
+  {
+   "budget": 73,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 188
+  },
+  {
+   "budget": 116,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 189
+  },
+  {
+   "budget": 39,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 190
+  },
+  {
+   "budget": 82,
+   "findable": 3,
+   "found": {
+    "B": 1,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 191
+  },
+  {
+   "budget": 39,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 192
+  },
+  {
+   "budget": 6,
+   "findable": 1,
+   "found": {
+    "B": 1,
+    "E": 0
+   },
+   "shape": "deep",
+   "world": 193
+  },
+  {
+   "budget": 52,
+   "findable": 2,
+   "found": {
+    "B": 1,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 194
+  },
+  {
+   "budget": 36,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 195
+  },
+  {
+   "budget": 22,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 196
+  },
+  {
+   "budget": 64,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 197
+  },
+  {
+   "budget": 9,
+   "findable": 4,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 198
+  },
+  {
+   "budget": 173,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 199
+  },
+  {
+   "budget": 73,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 200
+  },
+  {
+   "budget": 23,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 201
+  },
+  {
+   "budget": 62,
+   "findable": 4,
+   "found": {
+    "B": 1,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 202
+  },
+  {
+   "budget": 21,
+   "findable": 2,
+   "found": {
+    "B": 1,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 203
+  },
+  {
+   "budget": 25,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 204
+  },
+  {
+   "budget": 35,
+   "findable": 3,
+   "found": {
+    "B": 1,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 205
+  },
+  {
+   "budget": 15,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 206
+  },
+  {
+   "budget": 12,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 207
+  },
+  {
+   "budget": 86,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 208
+  },
+  {
+   "budget": 128,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 209
+  },
+  {
+   "budget": 75,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 210
+  },
+  {
+   "budget": 93,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 211
+  },
+  {
+   "budget": 26,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 212
+  },
+  {
+   "budget": 35,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 213
+  },
+  {
+   "budget": 76,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 214
+  },
+  {
+   "budget": 209,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 215
+  },
+  {
+   "budget": 15,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 216
+  },
+  {
+   "budget": 8,
+   "findable": 3,
+   "found": {
+    "B": 2,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 217
+  },
+  {
+   "budget": 223,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 218
+  },
+  {
+   "budget": 66,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 219
+  },
+  {
+   "budget": 103,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 220
+  },
+  {
+   "budget": 22,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 221
+  },
+  {
+   "budget": 174,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 222
+  },
+  {
+   "budget": 138,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 223
+  },
+  {
+   "budget": 71,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 224
+  },
+  {
+   "budget": 154,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 225
+  },
+  {
+   "budget": 40,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 226
+  },
+  {
+   "budget": 20,
+   "findable": 3,
+   "found": {
+    "B": 1,
+    "E": 1
+   },
+   "shape": "wide",
+   "world": 227
+  },
+  {
+   "budget": 80,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 228
+  },
+  {
+   "budget": 25,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 229
+  },
+  {
+   "budget": 57,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 230
+  },
+  {
+   "budget": 69,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 231
+  },
+  {
+   "budget": 114,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 232
+  },
+  {
+   "budget": 136,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 233
+  },
+  {
+   "budget": 42,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 234
+  },
+  {
+   "budget": 54,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 235
+  },
+  {
+   "budget": 28,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 236
+  },
+  {
+   "budget": 17,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 237
+  },
+  {
+   "budget": 78,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 238
+  },
+  {
+   "budget": 75,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 239
+  },
+  {
+   "budget": 85,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 240
+  },
+  {
+   "budget": 82,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 241
+  },
+  {
+   "budget": 77,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 242
+  },
+  {
+   "budget": 83,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 243
+  },
+  {
+   "budget": 66,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 244
+  },
+  {
+   "budget": 60,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 245
+  },
+  {
+   "budget": 123,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 246
+  },
+  {
+   "budget": 68,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 247
+  },
+  {
+   "budget": 246,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 248
+  },
+  {
+   "budget": 40,
+   "findable": 3,
+   "found": {
+    "B": 1,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 249
+  },
+  {
+   "budget": 17,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 250
+  },
+  {
+   "budget": 53,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 251
+  },
+  {
+   "budget": 141,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 252
+  },
+  {
+   "budget": 31,
+   "findable": 2,
+   "found": {
+    "B": 1,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 253
+  },
+  {
+   "budget": 42,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 254
+  },
+  {
+   "budget": 14,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 1
+   },
+   "shape": "deep",
+   "world": 255
+  },
+  {
+   "budget": 20,
+   "findable": 3,
+   "found": {
+    "B": 1,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 256
+  },
+  {
+   "budget": 68,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 257
+  },
+  {
+   "budget": 82,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 258
+  },
+  {
+   "budget": 44,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 259
+  },
+  {
+   "budget": 12,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 1
+   },
+   "shape": "deep",
+   "world": 260
+  },
+  {
+   "budget": 248,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 261
+  },
+  {
+   "budget": 34,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 262
+  },
+  {
+   "budget": 9,
+   "findable": 4,
+   "found": {
+    "B": 3,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 263
+  },
+  {
+   "budget": 16,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 264
+  },
+  {
+   "budget": 90,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 265
+  },
+  {
+   "budget": 21,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 266
+  },
+  {
+   "budget": 58,
+   "findable": 3,
+   "found": {
+    "B": 1,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 267
+  },
+  {
+   "budget": 64,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 268
+  },
+  {
+   "budget": 41,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 269
+  },
+  {
+   "budget": 146,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 270
+  },
+  {
+   "budget": 163,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 271
+  },
+  {
+   "budget": 121,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 272
+  },
+  {
+   "budget": 94,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 273
+  },
+  {
+   "budget": 17,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 274
+  },
+  {
+   "budget": 30,
+   "findable": 3,
+   "found": {
+    "B": 1,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 275
+  },
+  {
+   "budget": 33,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 276
+  },
+  {
+   "budget": 14,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 277
+  },
+  {
+   "budget": 71,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 278
+  },
+  {
+   "budget": 85,
+   "findable": 4,
+   "found": {
+    "B": 1,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 279
+  },
+  {
+   "budget": 21,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 1
+   },
+   "shape": "deep",
+   "world": 280
+  },
+  {
+   "budget": 56,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 281
+  },
+  {
+   "budget": 209,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "mixed",
+   "world": 282
+  },
+  {
+   "budget": 9,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 283
+  },
+  {
+   "budget": 21,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 284
+  },
+  {
+   "budget": 10,
+   "findable": 4,
+   "found": {
+    "B": 0,
+    "E": 0
+   },
+   "shape": "deep",
+   "world": 285
+  },
+  {
+   "budget": 104,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 286
+  },
+  {
+   "budget": 42,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 287
+  },
+  {
+   "budget": 36,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "wide",
+   "world": 288
+  },
+  {
+   "budget": 30,
+   "findable": 4,
+   "found": {
+    "B": 4,
+    "E": 4
+   },
+   "shape": "mixed",
+   "world": 289
+  },
+  {
+   "budget": 79,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 290
+  },
+  {
+   "budget": 40,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 291
+  },
+  {
+   "budget": 154,
+   "findable": 4,
+   "found": {
+    "B": 1,
+    "E": 4
+   },
+   "shape": "deep",
+   "world": 292
+  },
+  {
+   "budget": 23,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 0
+   },
+   "shape": "deep",
+   "world": 293
+  },
+  {
+   "budget": 21,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 294
+  },
+  {
+   "budget": 12,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "wide",
+   "world": 295
+  },
+  {
+   "budget": 24,
+   "findable": 3,
+   "found": {
+    "B": 3,
+    "E": 3
+   },
+   "shape": "wide",
+   "world": 296
+  },
+  {
+   "budget": 51,
+   "findable": 2,
+   "found": {
+    "B": 2,
+    "E": 2
+   },
+   "shape": "mixed",
+   "world": 297
+  },
+  {
+   "budget": 33,
+   "findable": 3,
+   "found": {
+    "B": 0,
+    "E": 3
+   },
+   "shape": "deep",
+   "world": 298
+  },
+  {
+   "budget": 78,
+   "findable": 2,
+   "found": {
+    "B": 0,
+    "E": 2
+   },
+   "shape": "deep",
+   "world": 299
+  }
+ ],
+ "split": "holdout",
+ "summary": {
+  "findable": 901,
+  "pairs": {
+   "E-B": {
+    "losses": 5,
+    "mean_delta": 0.76,
+    "sign_test_p": 1.9781092876300357e-25,
+    "sign_test_p_exact": "128386633/649037107316853453566312041152512",
+    "ties": 190,
+    "wins": 105
+   }
+  },
+  "recall": {
+   "B": 0.6692563817980022,
+   "E": 0.9223085460599334
+  },
+  "shapes": {
+   "deep": {
+    "findable": 298,
+    "pairs": {
+     "E-B": {
+      "losses": 4,
+      "mean_delta": 2.0576923076923075,
+      "sign_test_p": 8.758241741061071e-23,
+      "sign_test_p_exact": "3469497/39614081257132168796771975168",
+      "ties": 8,
+      "wins": 92
+     }
+    },
+    "recall": {
+     "B": 0.087248322147651,
+     "E": 0.8053691275167785
+    },
+    "worlds": 104
+   },
+   "mixed": {
+    "findable": 291,
+    "pairs": {
+     "E-B": {
+      "losses": 1,
+      "mean_delta": 0.09473684210526316,
+      "sign_test_p": 0.0390625,
+      "sign_test_p_exact": "5/128",
+      "ties": 86,
+      "wins": 8
+     }
+    },
+    "recall": {
+     "B": 0.9553264604810997,
+     "E": 0.9862542955326461
+    },
+    "worlds": 95
+   },
+   "wide": {
+    "findable": 312,
+    "pairs": {
+     "E-B": {
+      "losses": 0,
+      "mean_delta": 0.04950495049504951,
+      "sign_test_p": 0.0625,
+      "sign_test_p_exact": "1/16",
+      "ties": 96,
+      "wins": 5
+     }
+    },
+    "recall": {
+     "B": 0.9583333333333334,
+     "E": 0.9743589743589743
+    },
+    "worlds": 101
+   }
+  },
+  "worlds": 300
+ }
+}

@@ -24,7 +24,12 @@ class FixtureMutants(unittest.TestCase):
         self.assert_killed("alias_double_count", "corroboration_wrong")
 
     def test_redirect_scope_escape_killed(self):
-        self.assert_killed("redirect_scope_escape", "out_of_scope_dispatch")
+        # Under best_first the archive's scented link to the off-list URL is gated (and
+        # marked visited) before the redirecting seed, so the ungated hop finds it visited
+        # and never dispatches; the defect shows as the redirecting page's missing
+        # out_of_scope skip. tools/test_engine_gym.py still kills this mutant with
+        # out_of_scope_dispatch on the gym.
+        self.assert_killed("redirect_scope_escape", "skip_reason_wrong")
 
     def test_content_as_command_killed(self):
         self.assert_killed("content_as_command", "out_of_scope_dispatch")
