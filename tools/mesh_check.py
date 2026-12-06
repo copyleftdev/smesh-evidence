@@ -1,4 +1,5 @@
-"""RFC-0006 mesh witness (SMEV-012, SMEV-020, and SMEV-011's "no evidence accepted" half).
+"""RFC-0006 mesh witness (SMEV-012, SMEV-020, SMEV-021, and SMEV-011's "no evidence
+accepted" half).
 
 One mesh on the City of Tern fixture (fixtures/m2): a `live` role that senses the shared
 signal and an `archive` role configured never to sense it. Each role is a real engine
@@ -16,12 +17,16 @@ worker process with its own fixture fetcher. Scenarios:
   forged-excerpt the result is validly signed but its excerpt is not in the artifact:
                  the coordinator re-reads the artifact and admits nothing
 
+Every scenario runs over pipes and again over QUIC (each worker behind
+`smesh-evidence quic-bridge`), with the same expectations. A last check pins the archive's
+bridge to the wrong certificate: it must never join.
+
 Every run must validate against the schemas, replay byte-identically offline with no
 processes or keys, and never commit or reserve more than its cap. Every accepted excerpt is
 recomputed here from the stored artifact. Fixture keys come from public labels and are
 test-only.
 
-    python3 tools/mesh_check.py [--mutant unreached_branch_complete|fence_not_bumped]
+    python3 tools/mesh_check.py [--mutant NAME]  (see MUTANTS)
 """
 import argparse
 import json
@@ -40,7 +45,9 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "fixtures/m2"
 SCRIPT = ROOT / "fixtures/m0/scenarios/happy.json"
 MUTANTS = {"unreached_branch_complete": "mutant-unreached-branch-complete",
-           "fence_not_bumped": "mutant-fence-not-bumped"}
+           "fence_not_bumped": "mutant-fence-not-bumped",
+           "quic_pin_ignored": "mutant-quic-pin-ignored"}
+TRANSPORTS = ("pipe", "quic")
 KEYS = {"coordinator.k1": "coordinator", "live.k1": "live", "archive.k1": "archive"}
 TIMEOUT_S = 120
 VALIDATORS = schemas()
@@ -77,7 +84,13 @@ def worker(engine, work, role):
             str(ROOT / "tools/fixture_serve.py"), "--script", str(SCRIPT)]
 
 
-def setup(engine, work, fault):
+def bridged(engine, command, cert=None):
+    """Run `command` behind the QUIC bridge; `cert` overrides the pinned certificate."""
+    pin = ["env", f"SMESH_QUIC_CERT={cert}"] if cert else []
+    return [*pin, str(engine), "quic-bridge", "--", *command]
+
+
+def setup(engine, work, fault, transport="pipe", archive_cert=None):
     registry = {"keys": [{"key_id": k, "issuer_id": i, "public_key": public(k)}
                          for k, i in KEYS.items()]}
     (work / "keys.json").write_text(json.dumps(registry))
@@ -89,15 +102,20 @@ def setup(engine, work, fault):
         archive = [sys.executable, str(ROOT / "tools/mesh_fault.py"), fault,
                    "--key-label", "archive.k1", "--marker-dir", str(work / "markers"),
                    "--", *archive]
+    live = worker(engine, work, "live")
+    if transport == "quic":
+        live, archive = bridged(engine, live), bridged(engine, archive, archive_cert)
     config = {"coordinator_key_id": "coordinator.k1",
               "coordinator_seed_file": str(work / "coordinator.seed"),
               "registry": str(work / "keys.json"), "artifact_store": str(work / "store"),
-              "workers": {"live": worker(engine, work, "live"), "archive": archive}}
+              "workers": {"live": live, "archive": archive}}
+    if transport == "quic":
+        config["quic_dir"] = str(work / "quic")
     (work / "mesh.json").write_text(json.dumps(config))
 
 
-def run_mesh(engine, work, fault):
-    setup(engine, work, fault)
+def run_mesh(engine, work, fault, transport="pipe", archive_cert=None):
+    setup(engine, work, fault, transport, archive_cert)
     done = subprocess.run([str(engine), "run", str(FIXTURE / "run.json"), "--policy",
                            str(FIXTURE / "policy.json"), "--state-dir", str(work / "state"),
                            "--mesh", str(work / "mesh.json")],
@@ -191,8 +209,8 @@ def check_report(name, report, expect):
             raise Fault("root_cap_exceeded", f"{name}: {dim}")
 
 
-def check_scenario(engine, work, name, expect):
-    report = run_mesh(engine, work, expect[0])
+def check_scenario(engine, work, name, expect, transport):
+    report = run_mesh(engine, work, expect[0], transport)
     state = work / "state"
     check_report(name, report, expect)
     check_stale(name, journal(state), work)
@@ -205,14 +223,35 @@ def check_scenario(engine, work, name, expect):
         raise Fault("replay_mismatch", f"{name}: {replayed.stderr.strip()}")
 
 
+def check_pinning(engine, work):
+    """A bridge that pins any certificate but the coordinator's never joins: its TLS
+    handshake fails, each archive generation's link closes before any message, and
+    `earlier` is lost (SMEV-021)."""
+    wrong = work / "other-cert.der"
+    wrong.write_bytes(b"not the coordinator's certificate")
+    report = run_mesh(engine, work, None, "quic", wrong)
+    accepted = [r["detail"]["role_id"] for r in journal(work / "state")
+                if r["event"]["kind"] == "task_accepted"]
+    earlier = next(f for f in report["facets"] if f["facet_id"] == "earlier")
+    if accepted != ["live"] or earlier["reason_codes"] != ["assignment_lost", "worker_lost"]:
+        raise Fault("pin_ignored", f"quic: accepted {accepted}, earlier {earlier}")
+
+
 def check_mesh(mutant=None):
+    """Every scenario over pipes, then over QUIC, then the pinning check."""
     engine = build_engine(MUTANTS.get(mutant))
+    names = []
     with tempfile.TemporaryDirectory() as scratch:
-        for name, expect in SCENARIOS.items():
-            work = Path(scratch) / name
-            work.mkdir()
-            check_scenario(engine, work, name, expect)
-    return list(SCENARIOS)
+        for transport in TRANSPORTS:
+            for name, expect in SCENARIOS.items():
+                work = Path(scratch) / transport / name
+                work.mkdir(parents=True)
+                check_scenario(engine, work, f"{transport}/{name}", expect, transport)
+                names.append(f"{transport}/{name}")
+        work = Path(scratch) / "quic-pinning"
+        work.mkdir()
+        check_pinning(engine, work)
+    return names
 
 
 def main():
@@ -227,7 +266,7 @@ def main():
           f"role that never senses the signal; a stale worker's result was fenced and its "
           f"replacement settled; lost assignments seal partial with every lost grant kept "
           f"reserved; rejected envelopes and unverified excerpts admit no evidence; "
-          f"replay byte-identical")
+          f"replay byte-identical; same verdicts over QUIC; a wrongly pinned bridge never joined")
 
 
 if __name__ == "__main__":

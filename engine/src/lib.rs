@@ -16,6 +16,7 @@ pub mod journal;
 pub mod ledger;
 pub mod mesh;
 pub mod policy;
+pub mod quic;
 pub mod report;
 pub mod request;
 pub mod router;

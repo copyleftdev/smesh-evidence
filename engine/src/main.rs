@@ -4,6 +4,7 @@
 //!       [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...]
 //!   smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR --mesh MESH.json
 //!   smesh-evidence worker ... (see worker.rs)
+//!   smesh-evidence quic-bridge -- WORKER... (see quic.rs)
 //!   smesh-evidence replay --state-dir DIR
 
 use std::path::PathBuf;
@@ -17,7 +18,7 @@ use smesh_evidence::policy::Policy;
 use smesh_evidence::request::RunRequest;
 use smesh_evidence::router::{ExecProvider, RouteProvider};
 use smesh_evidence::state::{execute, execute_mesh, persist, read_bounded, replay};
-use smesh_evidence::worker;
+use smesh_evidence::{quic, worker};
 
 const USAGE: &str = "usage: smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR \
                      [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...] | run ... --mesh MESH.json | \
@@ -133,6 +134,7 @@ fn main() -> ExitCode {
         Some("run") => run(args.get(1..).unwrap_or_default()),
         Some("replay") => flag(&args, "--state-dir").and_then(|d| replay(&PathBuf::from(d))),
         Some("worker") => worker::command(args.get(1..).unwrap_or_default()),
+        Some("quic-bridge") => quic::bridge(args.get(1..).unwrap_or_default()),
         Some("envelope") => envelope_cli::command(args.get(1..).unwrap_or_default()),
         _ => fail("usage", USAGE),
     };
