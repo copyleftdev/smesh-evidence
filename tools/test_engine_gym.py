@@ -16,6 +16,13 @@ class EngineMutants(unittest.TestCase):
     def test_substring_quote_killed(self):
         self.assert_killed("substring_quote", "decoy_accepted")
 
+    def test_no_depth_repair_killed(self):
+        engine_gym.ORDER = "best_first"
+        try:
+            self.assert_killed("no_depth_repair", "cost_disagree")
+        finally:
+            engine_gym.ORDER = None
+
     def test_redirect_scope_escape_killed(self):
         self.assert_killed("redirect_scope_escape", "out_of_scope_dispatch")
 

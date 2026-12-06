@@ -117,5 +117,12 @@
   "requirement": "At exhaustive budget, a conforming crawl finds every findable canary. At every budget, it accepts no decoy, claims no unfindable canary and never exceeds its budget.",
   "mutation": "decoy_accepted",
   "gate": "S3"
+ },
+ {
+  "id": "SMEV-018",
+  "rfc": "RFC-0005",
+  "requirement": "A best-first frontier keeps every page's breadth-first depth: at exhaustive budget it fetches exactly the pages a breadth-first crawl fetches, each once, with the same skip reasons and cost.",
+  "mutation": "no_depth_repair",
+  "gate": "S3"
  }
 ]
