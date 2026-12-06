@@ -1,4 +1,4 @@
-"""Failing controls for the SMEV-029, SMEV-030 and SMEV-031 live archive witness."""
+"""Failing controls for the SMEV-029 to SMEV-031 and SMEV-034 live archive witness."""
 import unittest
 
 import archive_check
@@ -22,6 +22,11 @@ class ArchiveMutants(unittest.TestCase):
             archive_check.check_archive("snapshot_trust_unscoped")
         self.assertEqual(caught.exception.code, "untrusted_snapshot_accepted")
         self.assertIn("other.test", str(caught.exception))
+
+    def test_robots_ignore_unreported_killed(self):
+        with self.assertRaises(Fault) as caught:
+            archive_check.check_archive("robots_ignore_unreported")
+        self.assertEqual(caught.exception.code, "robots_mode_unreported")
 
 
 if __name__ == "__main__":

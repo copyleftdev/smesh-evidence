@@ -42,6 +42,7 @@ pub struct Policy {
     pub attempts_per_url: u32,
     pub redirect_cap: u32,
     pub size_cap_bytes: u64,
+    /// `fail_closed` (RFC-0002 step 2) or `ignore` (the operator opted out of robots).
     pub robots: String,
     pub extractor: String,
     pub seeds: Vec<String>,
@@ -297,6 +298,12 @@ impl Policy {
         }
     }
 
+    /// The operator chose `robots: ignore`: no robots.txt is fetched and no rule is applied
+    /// (docs/decisions/robots-attempts.md). The report says so.
+    pub fn robots_ignored(&self) -> bool {
+        self.robots == "ignore"
+    }
+
     /// The exempted blocks, parsed. At most `address::MAX_EXEMPTIONS`.
     pub fn exemptions(&self) -> Result<Vec<crate::address::Block>> {
         let listed = self
@@ -317,7 +324,7 @@ impl Policy {
             && (1..=MAX_ATTEMPTS_PER_URL).contains(&self.attempts_per_url)
             && self.redirect_cap <= MAX_REDIRECT_CAP
             && self.size_cap_bytes > 0
-            && self.robots == "fail_closed"
+            && matches!(self.robots.as_str(), "fail_closed" | "ignore")
             && self.extractor == "markdown-links-v1";
         if !bounded {
             return fail("policy_invalid", "unsupported or unbounded policy");

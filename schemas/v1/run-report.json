@@ -230,6 +230,9 @@
       "maxItems": 32,
       "minItems": 1
     },
+    "robots": {
+      "const": "ignored"
+    },
     "replayable": {
       "type": "boolean"
     }

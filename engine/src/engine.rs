@@ -487,8 +487,12 @@ impl<'a, F: Fetcher> Engine<'a, F> {
     }
 
     /// One budgeted attempt at robots.txt per origin. 200 sets its rules, 404 or 410 sets
-    /// none (RFC 9309), and anything else blocks the origin.
+    /// none (RFC 9309), and anything else blocks the origin. With `robots: ignore` nothing is
+    /// fetched and no rule applies.
     fn robots_for(&mut self, origin: &str) -> Result<Option<Vec<String>>> {
+        if self.policy.robots_ignored() {
+            return Ok(Some(Vec::new()));
+        }
         if let Some(cached) = self.robots.get(origin) {
             return Ok(cached.clone());
         }

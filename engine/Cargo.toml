@@ -59,6 +59,7 @@ mutant-wait-skipped = []
 mutant-retry-after-clamped = []
 mutant-fault-ends-run = []
 mutant-robots-any-4xx-allows = []
+mutant-robots-ignore-unreported = []
 mutant-index-interval-ignored = []
 mutant-snapshot-trust-unscoped = []
 

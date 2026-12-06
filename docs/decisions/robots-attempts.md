@@ -19,3 +19,9 @@ A robots fetch is real network work, and RFC-0003 meters all work. A run that hi
 ## Consequences
 
 The fixture README and goldens state four attempts. A run with fewer attempts than allowed origins plus seeds may exhaust its budget on robots fetches alone; it then reports `budget_exhausted` rather than skipping the robots check.
+
+## Amendment 2026-12-06: the operator may ignore robots
+
+The operator asked for a way to ignore robots.txt. A policy may set `robots: ignore` in place of `fail_closed`. Such a run requests no robots.txt from any origin and applies no rule, so it spends no attempt on robots, and the robots-attempt rule above does not apply to it. The policy digest already freezes the choice; the run report also states it as `"robots": "ignored"`, so a reader of the evidence never has to reconstruct it (RFC-0002 SMEV-034). Fail-closed stays the only mode in the schemas' examples and in every gym and fixture policy.
+
+This also settles what happens when a crash interrupts a robots.txt fetch (M3 resume, #51). Under `fail_closed` the interrupted fetch still blocks its origin and is never retried. An operator who would rather not lose an origin that way can choose `ignore`.

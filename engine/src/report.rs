@@ -220,12 +220,28 @@ pub fn seal<F: Fetcher>(engine: &mut Engine<'_, F>) -> Result<Sealed> {
         "facets": facets,
         "replayable": true,
     });
+    let report = with_robots_mode(report, engine.policy);
     Ok(Sealed {
         report: report.to_string(),
         journal: engine.journal.lines().join("\n"),
         evidence: evidence_records(engine),
         skips: json!(engine.skips).to_string(),
     })
+}
+
+/// A run that ignored robots says so in its report (docs/decisions/robots-attempts.md).
+#[cfg(not(feature = "mutant-robots-ignore-unreported"))]
+fn with_robots_mode(mut report: Value, policy: &crate::policy::Policy) -> Value {
+    if let (true, Some(map)) = (policy.robots_ignored(), report.as_object_mut()) {
+        let _ = map.insert("robots".to_owned(), json!("ignored"));
+    }
+    report
+}
+
+/// Planted defect: the report hides that robots were ignored (RFC-0002 SMEV-034).
+#[cfg(feature = "mutant-robots-ignore-unreported")]
+fn with_robots_mode(report: Value, _policy: &crate::policy::Policy) -> Value {
+    report
 }
 
 /// Source family: identical artifact bytes are one source however they were reached.
