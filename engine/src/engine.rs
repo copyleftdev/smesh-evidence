@@ -313,7 +313,8 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             .filter(|f| unmet.contains(&f.facet_id))
             .map(|f| f.question.as_str())
             .collect();
-        let request = router::request(&slate_id, &questions, &slate);
+        let focus = self.scorer.focus(unmet);
+        let request = router::request(&slate_id, &questions, &focus, &slate);
         let consultation = provider.consult(&slate_id, &request);
         self.provider = Some(provider);
         let undelivered = matches!(

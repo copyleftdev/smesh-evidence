@@ -22,7 +22,7 @@ use crate::error::{Error, Result, fail};
 use crate::request::RunRequest;
 
 /// Request contract spoken to providers.
-pub const CONTRACT: &str = "smesh-route-0.1";
+pub const CONTRACT: &str = "smesh-route-0.2";
 /// Longest provider response line read.
 pub const MAX_LINE_BYTES: u64 = 64 * 1024;
 /// Shortest word that counts toward scent; shorter words are mostly function words.
@@ -88,6 +88,16 @@ impl Scorer {
             .map(|(id, ts)| (id, ts.difference(&common).cloned().collect()))
             .collect();
         Self { facets }
+    }
+
+    /// Each unmet facet's distinctive words, in run order: what the baseline matches on,
+    /// sent to a provider as the facet's focus.
+    pub fn focus(&self, unmet: &BTreeSet<String>) -> Vec<Vec<String>> {
+        self.facets
+            .iter()
+            .filter(|(id, _)| unmet.contains(id))
+            .map(|(_, ts)| ts.iter().cloned().collect())
+            .collect()
     }
 
     /// Number of unmet facets whose distinctive words the anchor names.
@@ -307,13 +317,19 @@ fn admissible(id: u64, slate: &[&Candidate], known: &dyn Fn(u64) -> bool) -> boo
     slate.iter().any(|c| c.id == id) || known(id)
 }
 
-/// The inert request a provider sees.
-pub fn request(slate_id: &str, unmet: &[&str], slate: &[&Candidate]) -> String {
+/// The inert request a provider sees: unmet questions, each one's distinctive words
+/// (`focus`, aligned with `unmet`), and the slate's IDs and anchor text. Never a URL.
+pub fn request(
+    slate_id: &str,
+    unmet: &[&str],
+    focus: &[Vec<String>],
+    slate: &[&Candidate],
+) -> String {
     let candidates: Vec<Value> = slate
         .iter()
         .map(|c| json!({ "id": c.label(), "anchor": c.anchor }))
         .collect();
-    json!({ "contract": CONTRACT, "slate_id": slate_id, "unmet": unmet,
+    json!({ "contract": CONTRACT, "slate_id": slate_id, "unmet": unmet, "focus": focus,
             "candidates": candidates })
     .to_string()
 }
@@ -389,5 +405,10 @@ mod tests {
         assert_eq!(scorer.score(&cand(2, "registered canary list"), &unmet), 0);
         let only_y: BTreeSet<String> = ["y".to_owned()].into();
         assert_eq!(scorer.score(&cand(3, "harbor"), &only_y), 0);
+        assert_eq!(
+            scorer.focus(&unmet),
+            vec![vec!["harbor".to_owned()], vec!["orchard".to_owned()]]
+        );
+        assert_eq!(scorer.focus(&only_y), vec![vec!["orchard".to_owned()]]);
     }
 }
