@@ -42,3 +42,7 @@ The counter-trend worlds are almost all deep worlds decided by a single canary:
 - It shows the harness can measure a provider's effect, including harm: the contrarian fake undoes most of the baseline's gain.
 - It says nothing about Jev or any real provider. Arm C used a deliberately poor fake.
 - It identifies the next routing question: deep worlds need a frontier that can dive, which means relaxing the level constraint without breaking depth gating or exhaustive-cost equality. That requires its own design and preregistration.
+
+## Later note (2026-12-05)
+
+This holdout ran on the gym's first anchor scheme: every scent link carried the exact topic word, and every other link carried a random one. RFC-0008 now writes realistic anchors (SMEV-019), and these numbers do not carry over to it. The data above is unchanged.

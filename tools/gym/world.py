@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from gym import mutant
+from gym.anchors import Scent, write_anchors
 
 ATTEMPTS_PER_URL = 3  # [C] policy retry ceiling, recorded in the policy digest
 REDIRECT_CAP = 5  # [P] SMESH Crawler b2a5b97
@@ -66,6 +67,7 @@ class World:
     tree: list = field(default_factory=list)
     canaries: list = field(default_factory=list)
     decoys: list = field(default_factory=list)
+    anchors: list = field(default_factory=list)  # (source, target, role, style, topic)
 
     @property
     def allowed(self):
@@ -144,6 +146,7 @@ def build(nonce, index):
         PLACERS[intent](world, rng, ordinal)
     add_decoys(world, rng)
     add_noise(world, rng)
+    write_anchors(world, TOPICS)
     return world
 
 
@@ -179,14 +182,14 @@ def place_findable(world, rng):
 
 
 def lay_scent(world, url, topic):
-    """Anchors on the tree path to a findable canary carry its topic."""
+    """Links on the tree path to a findable canary are scent for its topic (gym.anchors)."""
     for _ in range(MAX_PAGES_PER_ORIGIN):
         source = world.parent.get(url)
         if source is None:
             return
         for entry in world.pages[source].links:
             if entry[0] == url:
-                entry[1] = topic
+                entry[1] = Scent(topic)
         url = source
 
 
@@ -241,7 +244,7 @@ def place_beyond(world, rng, ordinal):
     add_page(world, rng, url, world.crawl_depth + 1, in_tree=False)
     cid, topic = new_canary(world, rng, ordinal, [url], "beyond_depth")
     world.pages[url].lines.append(canary_line(cid))
-    link(world, linker, url, topic)
+    link(world, linker, url, Scent(topic))
 
 
 def place_failing(world, rng, ordinal):
