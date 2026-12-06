@@ -75,6 +75,12 @@ M1's exit list is met with a fake provider: deterministic admission, fallback on
 
 M1's exit list is met with a real provider. Holdout nonces 1–3 are spent.
 
+## M2 progress
+
+Slice 1 qualifies SMEV-011's verifier. Signed envelopes use Ed25519 over a domain-separated RFC 8785 form, with a pinned key registry, a replay store, fencing epochs and named rejection reasons. `tools/envelope_check.py` recomputes the signatures independently in Python (byte-identical), checks one acceptance and 13 named rejections, and kills `missing_audience_check`.
+
+Still open for M2: the mesh with explicitly assigned live and archive roles, where results are admitted only through the verifier (SMEV-012); stale-worker fencing end to end; the shared root cap; and the local A2A and QUIC adapters.
+
 ## Exits
 
 | Milestone | Build | Exit evidence | Requirements |
