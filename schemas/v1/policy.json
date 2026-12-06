@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "policy",
+  "description": "Run policy document. Its SHA-256 over the exact file bytes is the run request's policy_digest.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "policy_id",
+    "attempts_per_url",
+    "redirect_cap",
+    "size_cap_bytes",
+    "robots",
+    "extractor",
+    "seeds",
+    "profiles"
+  ],
+  "properties": {
+    "contract_version": {
+      "const": "0.1"
+    },
+    "policy_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+    },
+    "attempts_per_url": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 16
+    },
+    "redirect_cap": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16
+    },
+    "size_cap_bytes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000000
+    },
+    "robots": {
+      "const": "fail_closed"
+    },
+    "extractor": {
+      "const": "markdown-links-v1"
+    },
+    "seeds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^https?://",
+        "maxLength": 2048
+      },
+      "minItems": 1,
+      "maxItems": 256,
+      "uniqueItems": true
+    },
+    "profiles": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 32,
+      "propertyNames": {
+        "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rule",
+          "template"
+        ],
+        "properties": {
+          "rule": {
+            "enum": [
+              "exact_line",
+              "line_prefix"
+            ]
+          },
+          "template": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "pattern": "^[^\\n]*$"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^https?://",
+              "maxLength": 2048
+            },
+            "maxItems": 64,
+            "uniqueItems": true
+          }
+        }
+      }
+    }
+  }
+}

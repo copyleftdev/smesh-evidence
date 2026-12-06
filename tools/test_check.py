@@ -12,6 +12,10 @@ class FixtureControls(unittest.TestCase):
     def planted(self):
         return copy.deepcopy(self.m0)
 
+    @staticmethod
+    def facet(evidence, facet_id):
+        return next(ev for ev in evidence if ev["facet_id"] == facet_id)
+
     def assert_fault(self, code, args):
         with self.assertRaises(check.Fault) as caught:
             check.check_m0(*args)
@@ -24,12 +28,14 @@ class FixtureControls(unittest.TestCase):
         run, evidence, bodies, policy, report = self.planted()
         bodies["earlier"] = bodies["earlier"].replace(b"25", b"26")
         recomputed = check.digest(bodies["earlier"])
-        evidence[1]["artifact_digest"] = evidence[1]["text_digest"] = recomputed
+        earlier = self.facet(evidence, "earlier")
+        earlier["artifact_digest"] = earlier["text_digest"] = recomputed
         self.assert_fault("excerpt_not_byte_identical", (run, evidence, bodies, policy, report))
 
     def test_substring_at_wrong_offset_rejects(self):
         run, evidence, bodies, policy, report = self.planted()
-        evidence[0]["excerpt"] = "permit is required for gatherings over 50 people."
+        current = self.facet(evidence, "current")
+        current["excerpt"] = "permit is required for gatherings over 50 people."
         self.assert_fault("excerpt_not_byte_identical", (run, evidence, bodies, policy, report))
 
     def test_offset_splitting_code_point_rejects(self):
@@ -57,12 +63,13 @@ class FixtureControls(unittest.TestCase):
 
     def test_sentinel_journal_cannot_claim_replay(self):
         run, evidence, bodies, policy, report = self.planted()
-        report["replayable"] = True
+        report["journal_digest"] = check.SENTINEL
         self.assert_fault("sentinel_marked_replayable", (run, evidence, bodies, policy, report))
 
     def test_out_of_scope_source_rejects(self):
         run, evidence, bodies, policy, report = self.planted()
-        evidence[0]["source_url"] = "https://elsewhere.example/effective-policy"
+        current = self.facet(evidence, "current")
+        current["source_url"] = "https://elsewhere.example/effective-policy"
         self.assert_fault("evidence_out_of_scope", (run, evidence, bodies, policy, report))
 
     def test_unresolved_accepted_evidence_rejects(self):

@@ -19,7 +19,9 @@ from jsonschema import Draft202012Validator, FormatChecker  # noqa: E402
 
 from check import Fault, read_json  # noqa: E402
 from gym import mutant  # noqa: E402
-from gym.contract import manifest, run_request, world_digest  # noqa: E402
+import json  # noqa: E402
+
+from gym.contract import manifest, policy_document, run_request, world_digest  # noqa: E402
 from gym.crawl import Crawl  # noqa: E402
 from gym.oracle import analyze  # noqa: E402
 from gym.world import build  # noqa: E402
@@ -34,7 +36,7 @@ MUTANTS = ("stale_canary_ids", "unseeded_chaos", "oracle_robots_blind", "decoy_a
 
 def validators():
     out = {}
-    for name in ("run-request", "gym-manifest"):
+    for name in ("run-request", "gym-manifest", "policy"):
         schema = read_json(ROOT / "schemas/v1" / f"{name}.json")
         Draft202012Validator.check_schema(schema)
         out[name] = Draft202012Validator(schema, format_checker=FormatChecker())
@@ -54,6 +56,7 @@ def check_world(nonce, index, schemas, stats):
     verdicts, cost = analyze(world, run_request(world, 0, 0))
     run = run_request(world, cost["http_attempts"], cost["body_bytes"])
     require_valid(schemas["run-request"], run, "gym_run_shape")
+    require_valid(schemas["policy"], json.loads(policy_document(world)), "gym_policy_shape")
     crawl, exhausted = Crawl(world, run, cost["http_attempts"]).run()
     echo, _ = Crawl(twin, run, cost["http_attempts"]).run()
     if crawl.transcript_digest() != echo.transcript_digest():

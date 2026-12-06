@@ -1,0 +1,45 @@
+{
+  "note": "Both sources refuse: the run is blocked, not inconclusive.",
+  "script": {
+    "https://archive.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://city.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://archive.tern.example/snapshot": [
+      {
+        "status": 403
+      }
+    ],
+    "https://city.tern.example/effective-policy": [
+      {
+        "status": 403
+      }
+    ]
+  },
+  "expect": {
+    "outcome": "blocked",
+    "facets": {
+      "current": {
+        "state": "blocked",
+        "reason_codes": [
+          "fetch_failed"
+        ]
+      },
+      "earlier": {
+        "state": "blocked",
+        "reason_codes": [
+          "fetch_failed"
+        ]
+      }
+    },
+    "http_attempts": 4
+  }
+}

@@ -16,10 +16,22 @@ pub const MAX_SEEDS: usize = 256;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
-    /// `exact_line`: a whole line of canonical text must equal `template` with
-    /// `{facet_id}` substituted.
+    /// `exact_line`: a whole line must equal `template` with `{facet_id}` substituted.
+    /// `line_prefix`: the first whole line that starts with `template` answers the facet.
     pub rule: String,
     pub template: String,
+    /// Source URLs this profile accepts evidence from. Empty means any in-scope source.
+    #[serde(default)]
+    pub sources: Vec<String>,
+}
+
+/// What settles one facet: the rule, its text and the sources it trusts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    pub facet_id: String,
+    pub prefix: bool,
+    pub text: String,
+    pub sources: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -76,16 +88,30 @@ impl Policy {
             let Some(profile) = self.profiles.get(&facet.authority_profile_id) else {
                 return fail("profile_unknown", &facet.authority_profile_id);
             };
-            if profile.rule != "exact_line" || profile.template.is_empty() {
-                return fail("policy_invalid", "M0 supports exact_line rules only");
+            let known = matches!(profile.rule.as_str(), "exact_line" | "line_prefix");
+            if !known || profile.template.is_empty() || profile.template.contains('\n') {
+                return fail(
+                    "policy_invalid",
+                    "M0 supports exact_line and line_prefix rules",
+                );
+            }
+            for source in &profile.sources {
+                if !run.allowed_origins.contains(&url::parse(source)?.origin) {
+                    return fail("source_out_of_scope", source);
+                }
             }
         }
         Ok(())
     }
 
-    /// The exact line that settles `facet_id` under its profile.
-    pub fn expected_line(&self, profile_id: &str, facet_id: &str) -> Option<String> {
+    /// The rule that settles `facet_id` under its profile.
+    pub fn target(&self, profile_id: &str, facet_id: &str) -> Option<Target> {
         let profile = self.profiles.get(profile_id)?;
-        Some(profile.template.replace("{facet_id}", facet_id))
+        Some(Target {
+            facet_id: facet_id.to_owned(),
+            prefix: profile.rule == "line_prefix",
+            text: profile.template.replace("{facet_id}", facet_id),
+            sources: profile.sources.clone(),
+        })
     }
 }

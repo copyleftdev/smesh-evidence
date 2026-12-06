@@ -22,8 +22,46 @@ fn budget_json(b: Budget) -> Value {
             "model_attempts": b.model_attempts, "delegations": b.delegations })
 }
 
-fn facet_states<F: Fetcher>(engine: &Engine<'_, F>) -> (Vec<Value>, usize, usize) {
-    let (mut accepted, mut required_open) = (0usize, 0usize);
+const BLOCKING: [&str; 4] = [
+    "out_of_scope",
+    "origin_blocked",
+    "robots_blocked",
+    "fetch_failed",
+];
+
+/// Why a facet with no evidence is blocked: every trusted source was refused. Empty when
+/// the facet is merely unresolved (not found in checked sources).
+#[cfg(not(feature = "mutant-blocked-as-absent"))]
+fn blocked_reasons<F: Fetcher>(engine: &Engine<'_, F>, facet_id: &str) -> Vec<String> {
+    let Some(target) = engine.targets.iter().find(|t| t.facet_id == facet_id) else {
+        return Vec::new();
+    };
+    let reasons: Option<Vec<String>> = target
+        .sources
+        .iter()
+        .map(|s| {
+            engine
+                .skips
+                .get(s)
+                .filter(|r| BLOCKING.contains(&r.as_str()))
+                .cloned()
+        })
+        .collect();
+    let mut reasons = reasons.unwrap_or_default();
+    reasons.sort();
+    reasons.dedup();
+    reasons
+}
+
+/// Planted defect: a refused source is reported as plain absence (RFC-0001 SMEV-002).
+#[cfg(feature = "mutant-blocked-as-absent")]
+fn blocked_reasons<F: Fetcher>(_engine: &Engine<'_, F>, _facet_id: &str) -> Vec<String> {
+    Vec::new()
+}
+
+/// Facet states plus counts: (accepted, required still open, required open and blocked).
+fn facet_states<F: Fetcher>(engine: &Engine<'_, F>) -> (Vec<Value>, [usize; 3]) {
+    let mut counts = [0usize; 3];
     let facets = engine
         .run
         .facets
@@ -35,45 +73,41 @@ fn facet_states<F: Fetcher>(engine: &Engine<'_, F>) -> (Vec<Value>, usize, usize
                 .filter(|e| e.facet_id == facet.facet_id)
                 .map(|e| e.evidence_id.as_str())
                 .collect();
-            if ids.is_empty() {
-                required_open = required_open.saturating_add(usize::from(facet.required));
-                let mut reasons = vec!["not_found_in_checked_sources"];
-                reasons.extend(engine.halted);
-                json!({ "facet_id": facet.facet_id, "state": "unresolved", "evidence_ids": [],
-                        "reason_codes": reasons })
-            } else {
-                accepted = accepted.saturating_add(1);
-                json!({ "facet_id": facet.facet_id, "state": "accepted", "evidence_ids": ids,
-                        "reason_codes": [] })
+            if !ids.is_empty() {
+                counts[0] = counts[0].saturating_add(1);
+                return json!({ "facet_id": facet.facet_id, "state": "accepted",
+                               "evidence_ids": ids, "reason_codes": [] });
             }
+            let blocked = blocked_reasons(engine, &facet.facet_id);
+            counts[1] = counts[1].saturating_add(usize::from(facet.required));
+            if !blocked.is_empty() {
+                counts[2] = counts[2].saturating_add(usize::from(facet.required));
+                return json!({ "facet_id": facet.facet_id, "state": "blocked",
+                               "evidence_ids": [], "reason_codes": blocked });
+            }
+            let mut reasons = vec!["not_found_in_checked_sources"];
+            reasons.extend(engine.halted);
+            json!({ "facet_id": facet.facet_id, "state": "unresolved", "evidence_ids": [],
+                    "reason_codes": reasons })
         })
         .collect();
-    (facets, accepted, required_open)
+    (facets, counts)
 }
 
-fn outcome<F: Fetcher>(
-    engine: &Engine<'_, F>,
-    accepted: usize,
-    required_open: usize,
-) -> &'static str {
-    let blocked_only = engine.journal.artifacts().is_empty()
-        || engine.skips.values().all(|r| {
-            matches!(
-                r.as_str(),
-                "out_of_scope" | "origin_blocked" | "robots_blocked" | "fetch_failed"
-            )
-        });
-    match (accepted, required_open) {
+/// PRD outcomes: satisfied, partial, blocked (nothing accepted, every open required
+/// facet refused), otherwise inconclusive.
+fn outcome([accepted, open, blocked]: [usize; 3]) -> &'static str {
+    match (accepted, open) {
         (_, 0) => "satisfied",
-        (0, _) if blocked_only && !engine.skips.is_empty() => "blocked",
+        (0, _) if blocked == open => "blocked",
         (0, _) => "inconclusive",
         _ => "partial",
     }
 }
 
 pub fn seal<F: Fetcher>(engine: &mut Engine<'_, F>) -> Result<Sealed> {
-    let (facets, accepted, required_open) = facet_states(engine);
-    let outcome = outcome(engine, accepted, required_open);
+    let (facets, counts) = facet_states(engine);
+    let outcome = outcome(counts);
     let digest = engine.journal.seal(engine.now, outcome)?;
     let ledger = &engine.ledger;
     ledger.check()?;

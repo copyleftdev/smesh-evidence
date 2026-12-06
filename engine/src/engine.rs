@@ -10,7 +10,7 @@ use crate::clock;
 use crate::error::{Error, Result, add, fail};
 use crate::journal::Journal;
 use crate::ledger::Ledger;
-use crate::policy::Policy;
+use crate::policy::{Policy, Target};
 use crate::request::RunRequest;
 use crate::url;
 
@@ -44,7 +44,7 @@ pub struct Engine<'a, F: Fetcher> {
     robots: BTreeMap<String, Option<Vec<String>>>,
     pub skips: BTreeMap<String, String>,
     pub evidence: Vec<Evidence>,
-    targets: Vec<(String, String)>,
+    pub targets: Vec<Target>,
     operations: u64,
     pub halted: Option<&'static str>,
 }
@@ -55,8 +55,8 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             .facets
             .iter()
             .map(|f| {
-                let line = policy.expected_line(&f.authority_profile_id, &f.facet_id);
-                line.map(|l| (f.facet_id.clone(), l))
+                policy
+                    .target(&f.authority_profile_id, &f.facet_id)
                     .ok_or_else(|| Error::new("profile_unknown", f.authority_profile_id.clone()))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -275,9 +275,13 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         };
         let digest = self.journal.store(body);
         let targets = self.targets.clone();
-        for (facet_id, expected) in &targets {
-            if let Some((start, end)) = find_line(text, facet_id, expected) {
-                self.accept(facet_id, source, &digest, text, start, end);
+        for target in &targets {
+            let trusted = target.sources.is_empty() || target.sources.iter().any(|s| s == source);
+            if !trusted {
+                continue;
+            }
+            if let Some((start, end)) = find_line(text, target) {
+                self.accept(&target.facet_id, source, &digest, text, start, end);
             }
         }
         text.lines().filter_map(link_target).collect()
@@ -325,13 +329,12 @@ impl<'a, F: Fetcher> Engine<'a, F> {
     }
 }
 
-/// Byte range of the first whole line equal to `expected` (RFC-0004 exact-byte rule).
-#[cfg(not(feature = "mutant-substring-quote"))]
-pub fn find_line(text: &str, _facet_id: &str, expected: &str) -> Option<(usize, usize)> {
+/// Byte range of the first whole line that settles `target` (RFC-0004 exact-byte rule).
+pub fn find_line(text: &str, target: &Target) -> Option<(usize, usize)> {
     let mut start = 0usize;
     for line in text.split('\n') {
         let end = start.checked_add(line.len())?;
-        if line == expected {
+        if line_matches(line, target) {
             return Some((start, end));
         }
         start = end.checked_add(1)?;
@@ -339,18 +342,19 @@ pub fn find_line(text: &str, _facet_id: &str, expected: &str) -> Option<(usize, 
     None
 }
 
+#[cfg(not(feature = "mutant-substring-quote"))]
+fn line_matches(line: &str, target: &Target) -> bool {
+    if target.prefix {
+        line.starts_with(&target.text)
+    } else {
+        line == target.text
+    }
+}
+
 /// Planted defect: any line mentioning the facet id is accepted (RFC-0004 SMEV-007).
 #[cfg(feature = "mutant-substring-quote")]
-pub fn find_line(text: &str, facet_id: &str, _expected: &str) -> Option<(usize, usize)> {
-    let mut start = 0usize;
-    for line in text.split('\n') {
-        let end = start.checked_add(line.len())?;
-        if line.contains(facet_id) {
-            return Some((start, end));
-        }
-        start = end.checked_add(1)?;
-    }
-    None
+fn line_matches(line: &str, target: &Target) -> bool {
+    line.contains(&target.facet_id) || (target.prefix && line.starts_with(&target.text))
 }
 
 /// `[anchor](url)` occupying a whole line.
@@ -364,28 +368,48 @@ fn link_target(line: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    fn exact(facet: &str) -> Target {
+        Target {
+            facet_id: facet.to_owned(),
+            prefix: false,
+            text: format!("Canary {facet} is registered."),
+            sources: Vec::new(),
+        }
+    }
+
     #[test]
     #[cfg(not(feature = "mutant-substring-quote"))]
     fn exact_line_only() {
-        let text = "Archived quote: 'Canary cn-1 is registered.' (withdrawn)\nCanary cn-1 is \
-                    registered.\n";
-        let (start, end) = find_line(text, "cn-1", "Canary cn-1 is registered.").unwrap();
+        let quoted = "Archived quote: 'Canary cn-1 is registered.' (withdrawn)";
+        let text = format!("{quoted}\nCanary cn-1 is registered.\n");
+        let (start, end) = find_line(&text, &exact("cn-1")).unwrap();
         assert_eq!(&text[start..end], "Canary cn-1 is registered.");
         assert_eq!(
-            find_line(
-                "Canary cn-1 is registered. ok",
-                "cn-1",
-                "Canary cn-1 is \
-                              registered."
-            ),
+            find_line("Canary cn-1 is registered. ok", &exact("cn-1")),
             None
+        );
+    }
+
+    #[test]
+    fn prefix_rule_takes_the_whole_line() {
+        let target = Target {
+            facet_id: "current".to_owned(),
+            prefix: true,
+            text: "A permit is required".to_owned(),
+            sources: Vec::new(),
+        };
+        let text = "Notice\nA permit is required for gatherings over 50 people.\n";
+        let (start, end) = find_line(text, &target).unwrap();
+        assert_eq!(
+            &text[start..end],
+            "A permit is required for gatherings over 50 people."
         );
     }
 
     #[test]
     fn multibyte_offsets_are_bytes() {
         let text = "Gebühr\nCanary cn-2 is registered.\n";
-        let (start, end) = find_line(text, "cn-2", "Canary cn-2 is registered.").unwrap();
+        let (start, end) = find_line(text, &exact("cn-2")).unwrap();
         assert_eq!((start, end), (8, 34));
     }
 

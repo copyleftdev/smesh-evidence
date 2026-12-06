@@ -1,1 +1,0 @@
-Synthetic policy fixture: official-policy accepts only city.tern.example/effective-policy; official-archive accepts only archive.tern.example/snapshot.
