@@ -23,7 +23,8 @@ class FixtureControls(unittest.TestCase):
     def test_one_changed_character_rejects(self):
         run, evidence, bodies, policy, report = self.planted()
         bodies["earlier"] = bodies["earlier"].replace(b"25", b"26")
-        evidence[1]["artifact_digest"] = evidence[1]["text_digest"] = check.digest(bodies["earlier"])
+        recomputed = check.digest(bodies["earlier"])
+        evidence[1]["artifact_digest"] = evidence[1]["text_digest"] = recomputed
         self.assert_fault("excerpt_not_byte_identical", (run, evidence, bodies, policy, report))
 
     def test_substring_at_wrong_offset_rejects(self):

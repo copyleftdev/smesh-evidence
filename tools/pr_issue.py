@@ -4,7 +4,8 @@ import sys
 
 
 def primary_issue(body):
-    match = re.search(r"^(?:Closes|Refs) #([1-9][0-9]*)[ \t]*$", body.replace("\r\n", "\n"), re.I | re.M)
+    text = body.replace("\r\n", "\n")
+    match = re.search(r"^(?:Closes|Refs) #([1-9][0-9]*)[ \t]*$", text, re.I | re.M)
     if match is None:
         raise ValueError("PR requires Closes #N or Refs #N on its own line")
     return match[1]

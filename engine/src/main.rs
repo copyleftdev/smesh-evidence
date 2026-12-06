@@ -1,0 +1,79 @@
+//! CLI. One machine-readable result on stdout; diagnostics on stderr.
+//!
+//!   smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR --exec PROGRAM [ARGS...]
+//!   smesh-evidence replay --state-dir DIR
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use smesh_evidence::adapter::ExecFetcher;
+use smesh_evidence::error::{Error, Result, fail};
+use smesh_evidence::policy::Policy;
+use smesh_evidence::request::RunRequest;
+use smesh_evidence::state::{execute, persist, read_bounded, replay};
+
+const USAGE: &str = "usage: smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR \
+                     --exec PROGRAM [ARGS...] | replay --state-dir DIR";
+
+fn flag(args: &[String], name: &str) -> Result<String> {
+    let at = args
+        .iter()
+        .position(|a| a == name)
+        .ok_or_else(|| Error::new("usage", USAGE))?;
+    args.get(at.saturating_add(1))
+        .cloned()
+        .ok_or_else(|| Error::new("usage", USAGE))
+}
+
+fn run(args: &[String]) -> Result<String> {
+    let run_path = PathBuf::from(args.first().ok_or_else(|| Error::new("usage", USAGE))?);
+    let policy_path = PathBuf::from(flag(args, "--policy")?);
+    let state = PathBuf::from(flag(args, "--state-dir")?);
+    let exec_at = args
+        .iter()
+        .position(|a| a == "--exec")
+        .ok_or_else(|| Error::new("usage", USAGE))?;
+    let command = args.get(exec_at.saturating_add(1)..).unwrap_or_default();
+    let Some((program, program_args)) = command.split_first() else {
+        return fail("usage", USAGE);
+    };
+    let run_bytes = read_bounded(&run_path)?;
+    let policy_bytes = read_bounded(&policy_path)?;
+    let request = RunRequest::from_json(&run_bytes)?;
+    let policy = Policy::load(&policy_bytes, &request)?;
+    let fetcher = ExecFetcher::spawn(program, program_args)?;
+    let (sealed, artifacts) = execute(&request, &policy, fetcher)?;
+    persist(&state, &run_bytes, &policy_bytes, &sealed, &artifacts)?;
+    Ok(sealed.report)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("run") => run(args.get(1..).unwrap_or_default()),
+        Some("replay") => flag(&args, "--state-dir").and_then(|d| replay(&PathBuf::from(d))),
+        _ => fail("usage", USAGE),
+    };
+    match result {
+        Ok(report) => {
+            println!("{report}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("smesh-evidence: {error}");
+            let invalid = matches!(
+                error.code,
+                "usage"
+                    | "run_request_invalid"
+                    | "policy_invalid"
+                    | "policy_digest_mismatch"
+                    | "origin_not_normalized"
+                    | "deadline_not_after_creation"
+                    | "duplicate_facet"
+                    | "profile_unknown"
+                    | "seed_out_of_scope"
+            );
+            ExitCode::from(if invalid { 2 } else { 1 })
+        }
+    }
+}
