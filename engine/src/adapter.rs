@@ -5,8 +5,9 @@
 //! `{"status":n,"body_hex":..,"location":..,"retry_after":n,"declared":n}`.
 //! `ReplayFetcher` serves recorded responses and refuses anything it has not seen.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
+use std::net::IpAddr;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use serde::{Deserialize, Serialize};
@@ -33,7 +34,15 @@ pub struct Response {
 }
 
 pub trait Fetcher {
-    fn fetch(&mut self, url: &str, attempt: u32) -> Result<Response>;
+    /// Fetch `url`. A live adapter connects only to `pin`, the address the kernel judged
+    /// for this hop (RFC-0002 step 3); scripted adapters receive `None` and ignore it.
+    fn fetch(&mut self, url: &str, attempt: u32, pin: Option<IpAddr>) -> Result<Response>;
+
+    /// Resolve a host for the kernel to judge. `None`: this adapter reaches no network
+    /// (scripted fixtures), so there is nothing to judge or pin.
+    fn resolve(&mut self, _host: &str, _port: u16) -> Result<Option<Vec<IpAddr>>> {
+        Ok(None)
+    }
 }
 
 /// The coordinator of a mesh run fetches nothing itself: every fetch is delegated.
@@ -41,7 +50,7 @@ pub trait Fetcher {
 pub struct NoFetch;
 
 impl Fetcher for NoFetch {
-    fn fetch(&mut self, url: &str, _attempt: u32) -> Result<Response> {
+    fn fetch(&mut self, url: &str, _attempt: u32, _pin: Option<IpAddr>) -> Result<Response> {
         crate::error::fail("coordinator_fetch", url.to_owned())
     }
 }
@@ -79,7 +88,7 @@ impl ExecFetcher {
 }
 
 impl Fetcher for ExecFetcher {
-    fn fetch(&mut self, url: &str, attempt: u32) -> Result<Response> {
+    fn fetch(&mut self, url: &str, attempt: u32, _pin: Option<IpAddr>) -> Result<Response> {
         let request = serde_json::json!({ "url": url, "attempt": attempt });
         writeln!(self.stdin, "{request}").or_else(|e| fail("adapter_io", e.to_string()))?;
         self.stdin
@@ -111,10 +120,24 @@ pub struct ReplayFetcher {
     pub recorded: BTreeMap<(String, u32), Response>,
     /// Requests whose delivery was unknown, with the adapter error they ended in.
     pub uncertain: BTreeMap<(String, u32), &'static str>,
+    /// A live run's resolutions, per `host:port`, in the order the kernel made them.
+    pub resolved: BTreeMap<String, VecDeque<Vec<IpAddr>>>,
 }
 
 impl Fetcher for ReplayFetcher {
-    fn fetch(&mut self, url: &str, attempt: u32) -> Result<Response> {
+    fn resolve(&mut self, host: &str, port: u16) -> Result<Option<Vec<IpAddr>>> {
+        if self.resolved.is_empty() {
+            return Ok(None);
+        }
+        let key = format!("{host}:{port}");
+        self.resolved
+            .get_mut(&key)
+            .and_then(VecDeque::pop_front)
+            .map(Some)
+            .ok_or_else(|| Error::new("replay_miss", key))
+    }
+
+    fn fetch(&mut self, url: &str, attempt: u32, _pin: Option<IpAddr>) -> Result<Response> {
         if let Some(code) = self.uncertain.get(&(url.to_owned(), attempt)) {
             return fail(code, "replayed adapter fault");
         }
@@ -184,7 +207,10 @@ mod tests {
     fn replay_refuses_unrecorded_requests() {
         let mut replay = ReplayFetcher::default();
         assert_eq!(
-            replay.fetch("https://x.example/", 0).unwrap_err().code,
+            replay
+                .fetch("https://x.example/", 0, None)
+                .unwrap_err()
+                .code,
             "replay_miss"
         );
     }

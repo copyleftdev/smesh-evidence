@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::{Value, json};
 
 use crate::adapter::{Fetcher, Response};
+use crate::address::{self, Block, Verdict};
 use crate::clock;
 use crate::error::{Error, Result, add, fail};
 use crate::journal::Journal;
@@ -77,9 +78,28 @@ pub struct Engine<'a, F: Fetcher> {
     links_of: BTreeMap<String, Vec<Link>>,
     /// Redirect hop issued by each URL.
     hops: BTreeMap<String, String>,
+    /// Address exemptions from the policy (RFC-0002 step 3).
+    exempt: Vec<Block>,
+    /// Origins refused at resolution, and why. Sticky for the run.
+    refused_origins: BTreeMap<String, &'static str>,
     #[cfg(feature = "mutant-content-as-command")]
     directives: Vec<String>,
 }
+
+/// What resolution decided for one hop.
+enum Hop {
+    /// A scripted adapter: nothing to resolve or pin.
+    Scripted,
+    /// Connect only to the first address; all of them were judged.
+    Pinned(std::net::IpAddr, Vec<std::net::IpAddr>),
+    /// Refused before any ticket was spent.
+    Refused,
+}
+
+/// Most addresses judged per resolution: an input bound, not tuned ([C]).
+pub const MAX_ADDRESSES: usize = 32;
+/// Redirect statuses followed (GET only, so 303, 307 and 308 behave like 301 and 302).
+const REDIRECTS: [u16; 5] = [301, 302, 303, 307, 308];
 
 impl<'a, F: Fetcher> Engine<'a, F> {
     pub fn new(
@@ -120,6 +140,8 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             deferred: BTreeMap::new(),
             links_of: BTreeMap::new(),
             hops: BTreeMap::new(),
+            exempt: policy.exemptions()?,
+            refused_origins: BTreeMap::new(),
             #[cfg(feature = "mutant-content-as-command")]
             directives: Vec::new(),
         })
@@ -405,7 +427,8 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             return Ok(Some("out_of_scope"));
         }
         let Some(rules) = self.robots_for(&parsed.origin)? else {
-            return Ok(Some("origin_blocked"));
+            let refused = self.refused_origins.get(&parsed.origin).copied();
+            return Ok(Some(refused.unwrap_or("origin_blocked")));
         };
         if rules
             .iter()
@@ -451,7 +474,8 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         for _ in 0..=hops {
             let current = chain.last().cloned().unwrap_or_default();
             let Some(response) = self.retrieve(&current)? else {
-                self.skip(&current, "fetch_failed");
+                let reason = self.refusal_of(&current).unwrap_or("fetch_failed");
+                self.skip(&current, reason);
                 return Ok(Vec::new());
             };
             if response.status == 200 {
@@ -530,7 +554,7 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             }
             let complete = response.declared < 0
                 || u64::try_from(response.declared).ok() == u64::try_from(response.body.len()).ok();
-            if matches!(response.status, 301 | 302) || (response.status == 200 && complete) {
+            if REDIRECTS.contains(&response.status) || (response.status == 200 && complete) {
                 return Ok(Some(response));
             }
             if response.status != 200 && !RETRYABLE.contains(&response.status) {
@@ -547,6 +571,11 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         if self.now >= self.deadline {
             return fail("deadline_reached", target.to_owned());
         }
+        let (pin, addresses) = match self.judge_hop(target, attempt)? {
+            Hop::Scripted => (None, Vec::new()),
+            Hop::Pinned(pin, addresses) => (Some(pin), addresses),
+            Hop::Refused => return Ok((refusal(), true)),
+        };
         let reserve = self
             .policy
             .size_cap_bytes
@@ -554,11 +583,16 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         let ticket = self.ledger.reserve(reserve)?;
         let op = format!("op-{}", ticket.op);
         self.ledger.mark_dispatched(ticket.op)?;
-        let dispatched = json!({ "url": target, "attempt": attempt, "reserve_bytes": reserve });
+        let mut dispatched = json!({ "url": target, "attempt": attempt, "reserve_bytes": reserve });
+        if let (Some(pin), Some(map)) = (pin, dispatched.as_object_mut()) {
+            let _ = map.insert("host".to_owned(), json!(host_key(target)?));
+            let _ = map.insert("addresses".to_owned(), json!(addresses));
+            let _ = map.insert("connect".to_owned(), json!(pin));
+        }
         let _ = self
             .journal
             .append("operation_dispatched", self.now, Some(&op), &dispatched)?;
-        let response = match self.fetcher.fetch(target, attempt) {
+        let response = match self.fetcher.fetch(target, attempt, pin) {
             Ok(response) => response,
             Err(e) if ADAPTER_FAULTS.contains(&e.code) => {
                 // Delivery unknown: the ticket stays reserved (RFC-0003 SMEV-006).
@@ -686,12 +720,78 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         }
     }
 
+    /// RFC-0002 step 3: resolve the hop's host, refuse it if any address is forbidden,
+    /// and otherwise pin the first address. Runs before any ticket is reserved.
+    fn judge_hop(&mut self, target: &str, attempt: u32) -> Result<Hop> {
+        let parsed = url::parse(target)?;
+        if self.refused_origins.contains_key(&parsed.origin) {
+            return Ok(Hop::Refused);
+        }
+        let (host, port) = parsed.host_port()?;
+        let Some(mut addresses) = self.fetcher.resolve(&host, port)? else {
+            return Ok(Hop::Scripted);
+        };
+        addresses.truncate(MAX_ADDRESSES);
+        let (reason, refused) = match self.verdict(&addresses) {
+            Verdict::Pinned(pin) => return Ok(Hop::Pinned(pin, addresses)),
+            Verdict::Unresolved => ("dns_unresolved", Vec::new()),
+            Verdict::Blocked(refused) => ("address_blocked", refused),
+        };
+        let refused: Vec<Value> = refused
+            .iter()
+            .map(|(ip, category)| json!({ "address": ip, "category": category }))
+            .collect();
+        let detail = json!({
+            "url": target, "attempt": attempt, "host": format!("{host}:{port}"),
+            "addresses": addresses, "refused": refused, "reason": reason,
+        });
+        let _ = self
+            .journal
+            .append("address_refused", self.now, None, &detail)?;
+        let _ = self.refused_origins.insert(parsed.origin, reason);
+        Ok(Hop::Refused)
+    }
+
+    #[cfg(not(feature = "mutant-first-record-only"))]
+    fn verdict(&self, addresses: &[std::net::IpAddr]) -> Verdict {
+        address::judge(addresses, &self.exempt)
+    }
+
+    /// Planted defect: only the first resolved address is judged (RFC-0002 SMEV-023).
+    #[cfg(feature = "mutant-first-record-only")]
+    fn verdict(&self, addresses: &[std::net::IpAddr]) -> Verdict {
+        address::judge(addresses.get(..1).unwrap_or_default(), &self.exempt)
+    }
+
+    /// Why a URL's origin was refused at resolution, if it was.
+    fn refusal_of(&self, target: &str) -> Option<&'static str> {
+        let origin = url::parse(target).ok()?.origin;
+        self.refused_origins.get(&origin).copied()
+    }
+
     fn skip(&mut self, target: &str, reason: &str) {
         let _ = self
             .skips
             .entry(target.to_owned())
             .or_insert_with(|| reason.to_owned());
     }
+}
+
+/// The empty response standing for a hop refused before dispatch.
+fn refusal() -> Response {
+    Response {
+        status: 0,
+        body: Vec::new(),
+        location: String::new(),
+        retry_after: 0,
+        declared: -1,
+        captured_at: String::new(),
+    }
+}
+
+fn host_key(target: &str) -> Result<String> {
+    let (host, port) = url::parse(target)?.host_port()?;
+    Ok(format!("{host}:{port}"))
 }
 
 /// Byte range of the first whole line that settles `target` (RFC-0004 exact-byte rule).

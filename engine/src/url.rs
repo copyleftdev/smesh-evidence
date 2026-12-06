@@ -51,6 +51,24 @@ impl Url {
     pub fn render(&self) -> String {
         format!("{}{}", self.origin, self.path)
     }
+
+    /// Whether the scheme is `https`.
+    pub fn is_tls(&self) -> bool {
+        self.origin.starts_with("https://")
+    }
+
+    /// Host and port to connect to, the default port filled in.
+    pub fn host_port(&self) -> Result<(String, u16)> {
+        let authority = self.origin.split_once("://").map_or("", |(_, rest)| rest);
+        let default = if self.is_tls() { 443 } else { 80 };
+        match authority.rsplit_once(':') {
+            None => Ok((authority.to_owned(), default)),
+            Some((host, port)) => {
+                let port: u16 = port.parse().or_else(|_| fail("url_invalid", authority))?;
+                Ok((host.to_owned(), port))
+            }
+        }
+    }
 }
 
 #[cfg(test)]

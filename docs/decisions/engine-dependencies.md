@@ -65,3 +65,12 @@ Status: accepted 2026-12-06 with the SMEV-022 issue (#47).
 
 The A2A adapter adds no dependency. `a2a-lf` 0.4.3, the Linux Foundation's A2A v1 types, was read as the reference for wire shapes but is not linked. The adapter needs five fields of the Task, Message, Part and Agent Card types, and a dependency for those would bring a second HTTP stack beside quinn's. HTTP is a minimal HTTP/1.1 subset over `std::net`, limited to loopback peers, with bounded heads and bodies. Cross-host A2A (TLS, authentication schemes from the Agent Card) needs a real HTTP stack and a new record here.
 
+## Live adapter: webpki-roots, rustls `tls12`
+
+Status: accepted 2026-12-06 with #61 slice 1.
+
+- **`webpki-roots` =1.0.12** (no default features): the Mozilla CA set as rustls trust anchors, compiled in, so live HTTPS verifies certificates the same way on every host without reading the system store. It depends only on `rustls-pki-types`, already in the tree; the lockfile gains one package.
+- **rustls `tls12`**: many public servers still offer only TLS 1.2. rustls's safe defaults choose TLS 1.3 when offered.
+
+HTTP itself is a bounded HTTP/1.1 subset over `std::net` (`engine/src/live.rs`); a full HTTP client would bring a second stack for one GET per connection.
+

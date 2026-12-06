@@ -6,6 +6,7 @@
 
 pub mod a2a;
 pub mod adapter;
+pub mod address;
 pub mod clock;
 pub mod coordinator;
 pub mod engine;
@@ -15,6 +16,7 @@ pub mod error;
 pub mod explore;
 pub mod journal;
 pub mod ledger;
+pub mod live;
 pub mod mesh;
 pub mod policy;
 pub mod quic;
