@@ -119,7 +119,12 @@ def documents(http_port, tls_port):
     policy = {"contract_version": "0.1", "policy_id": "live-address-v1", "attempts_per_url": 2,
               "redirect_cap": 5, "size_cap_bytes": 4096, "robots": "fail_closed",
               "extractor": "markdown-links-v1", "seeds": seeds, "profiles": profiles,
-              "network": {"allow_addresses": ["127.0.0.1/32"]}}
+              "network": {"allow_addresses": ["127.0.0.1/32"],
+                          # Step 5 is exercised by pacing_check.py; here it stays out of
+                          # the way: no spacing, and a circuit no case can open.
+                          "pacing": {"min_interval_ms": 0, "retry_after_ceiling_s": 0},
+                          "circuit": {"consecutive_failures": 1000, "cooldown_ms": 0,
+                                      "probes": 1, "consecutive_successes": 1}}}
     policy_bytes = json.dumps(policy, indent=1, sort_keys=True).encode()
     origins = sorted({origin(host) for host, _, _ in CASES.values()} | {origin("meta.test")})
     run = {"contract_version": "0.1", "run_id": "live-address-01",

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::adapter::{Fetcher, Response};
 use crate::address::{self, Block, Verdict};
+use crate::circuit::Circuits;
 use crate::clock;
 use crate::error::{Error, Result, add, fail};
 use crate::journal::Journal;
@@ -82,6 +83,11 @@ pub struct Engine<'a, F: Fetcher> {
     exempt: Vec<Block>,
     /// Origins refused at resolution, and why. Sticky for the run.
     refused_origins: BTreeMap<String, &'static str>,
+    /// Step 5: per-origin circuits and the `Retry-After` ceiling, when the policy sets them.
+    circuits: Option<Circuits>,
+    retry_after_ceiling: Option<u32>,
+    /// URLs refused by step 5 (`circuit_open`, `retry_after_over_ceiling`).
+    denied: BTreeMap<String, &'static str>,
     #[cfg(feature = "mutant-content-as-command")]
     directives: Vec<String>,
 }
@@ -142,6 +148,17 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             hops: BTreeMap::new(),
             exempt: policy.exemptions()?,
             refused_origins: BTreeMap::new(),
+            circuits: policy
+                .network
+                .as_ref()
+                .and_then(|n| n.circuit)
+                .map(Circuits::new),
+            retry_after_ceiling: policy
+                .network
+                .as_ref()
+                .and_then(|n| n.pacing)
+                .map(|p| p.retry_after_ceiling_s),
+            denied: BTreeMap::new(),
             #[cfg(feature = "mutant-content-as-command")]
             directives: Vec::new(),
         })
@@ -427,7 +444,8 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             return Ok(Some("out_of_scope"));
         }
         let Some(rules) = self.robots_for(&parsed.origin)? else {
-            let refused = self.refused_origins.get(&parsed.origin).copied();
+            let robots = format!("{}/robots.txt", parsed.origin);
+            let refused = self.refusal_of(&robots);
             return Ok(Some(refused.unwrap_or("origin_blocked")));
         };
         if rules
@@ -560,9 +578,37 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             if response.status != 200 && !RETRYABLE.contains(&response.status) {
                 return Ok(None);
             }
-            self.now = self.now.saturating_add(i64::from(response.retry_after));
+            let more = attempt.saturating_add(1) < self.policy.attempts_per_url;
+            let Some(wait) = self.retry_wait(response.retry_after) else {
+                let _ = self
+                    .denied
+                    .insert(target.to_owned(), "retry_after_over_ceiling");
+                return Ok(None);
+            };
+            self.now = self.now.saturating_add(i64::from(wait));
+            if more {
+                self.fetcher.wait(wait);
+            }
         }
         Ok(None)
+    }
+
+    /// The wait a `Retry-After` asks for, or `None` if it is above the ceiling: the URL is
+    /// then not retried (RFC-0002 step 5).
+    #[cfg(not(feature = "mutant-retry-after-clamped"))]
+    fn retry_wait(&self, asked: u32) -> Option<u32> {
+        match self.retry_after_ceiling {
+            Some(ceiling) if asked > ceiling => None,
+            _ => Some(asked),
+        }
+    }
+
+    /// Planted defect: an over-ceiling `Retry-After` is cut to the ceiling and the URL is
+    /// retried early (RFC-0002 SMEV-027).
+    #[cfg(feature = "mutant-retry-after-clamped")]
+    #[allow(clippy::unnecessary_wraps)]
+    fn retry_wait(&self, asked: u32) -> Option<u32> {
+        Some(self.retry_after_ceiling.map_or(asked, |c| asked.min(c)))
     }
 
     /// Reserve, journal, dispatch, settle. Returns the response and whether it was refused
@@ -576,6 +622,78 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             Hop::Pinned(pin, addresses) => (Some(pin), addresses),
             Hop::Refused => return Ok((refusal(), true)),
         };
+        if self.circuits.is_none() {
+            return self.dispatch(target, attempt, pin, &addresses);
+        }
+        let admitted = self.guarded(target, attempt, pin, &addresses)?;
+        if let Some(result) = admitted {
+            return result;
+        }
+        let origin = url::parse(target)?.origin;
+        let mut detail = json!({ "url": target, "attempt": attempt, "origin": origin });
+        if let (Some(_), Some(map)) = (pin, detail.as_object_mut()) {
+            // The hop was resolved and judged before the circuit denied it.
+            let _ = map.insert("host".to_owned(), json!(host_key(target)?));
+            let _ = map.insert("addresses".to_owned(), json!(addresses));
+        }
+        let _ = self
+            .journal
+            .append("circuit_denied", self.now, None, &detail)?;
+        let _ = self.denied.insert(target.to_owned(), "circuit_open");
+        Ok((refusal(), true))
+    }
+
+    /// Step 5: dispatch through the origin's circuit. `None`: the circuit was open and
+    /// nothing was sent. A replay takes the decision from the journal instead.
+    #[cfg(not(feature = "mutant-circuit-ignored"))]
+    fn guarded(
+        &mut self,
+        target: &str,
+        attempt: u32,
+        pin: Option<std::net::IpAddr>,
+        addresses: &[std::net::IpAddr],
+    ) -> Result<Option<Result<(Response, bool)>>> {
+        if let Some(denied) = self.fetcher.recorded_denial(target, attempt) {
+            return Ok((!denied).then(|| self.dispatch(target, attempt, pin, addresses)));
+        }
+        let origin = url::parse(target)?.origin;
+        let Some(breaker) = self.circuits.as_mut().map(|c| c.take(&origin)) else {
+            return Ok(Some(self.dispatch(target, attempt, pin, addresses)));
+        };
+        let outcome = crate::circuit::guarded(&breaker, || {
+            let result = self.dispatch(target, attempt, pin, addresses);
+            let failed = result
+                .as_ref()
+                .map_or(true, |(r, _)| crate::circuit::is_failure(r.status));
+            (result, failed)
+        });
+        if let Some(circuits) = self.circuits.as_mut() {
+            circuits.put(&origin, breaker);
+        }
+        Ok(outcome)
+    }
+
+    /// Planted defect: the circuit is never consulted (RFC-0002 SMEV-025).
+    #[cfg(feature = "mutant-circuit-ignored")]
+    #[allow(clippy::unnecessary_wraps)]
+    fn guarded(
+        &mut self,
+        target: &str,
+        attempt: u32,
+        pin: Option<std::net::IpAddr>,
+        addresses: &[std::net::IpAddr],
+    ) -> Result<Option<Result<(Response, bool)>>> {
+        Ok(Some(self.dispatch(target, attempt, pin, addresses)))
+    }
+
+    /// Reserve, journal, dispatch, settle (steps 4 and on).
+    fn dispatch(
+        &mut self,
+        target: &str,
+        attempt: u32,
+        pin: Option<std::net::IpAddr>,
+        addresses: &[std::net::IpAddr],
+    ) -> Result<(Response, bool)> {
         let reserve = self
             .policy
             .size_cap_bytes
@@ -763,10 +881,13 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         address::judge(addresses.get(..1).unwrap_or_default(), &self.exempt)
     }
 
-    /// Why a URL's origin was refused at resolution, if it was.
+    /// Why a URL was refused before dispatch (steps 3 and 5), if it was.
     fn refusal_of(&self, target: &str) -> Option<&'static str> {
         let origin = url::parse(target).ok()?.origin;
-        self.refused_origins.get(&origin).copied()
+        self.refused_origins
+            .get(&origin)
+            .or_else(|| self.denied.get(target))
+            .copied()
     }
 
     fn skip(&mut self, target: &str, reason: &str) {

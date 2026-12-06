@@ -24,13 +24,15 @@ fn budget_json(b: Budget) -> Value {
             "model_attempts": b.model_attempts, "delegations": b.delegations })
 }
 
-const BLOCKING: [&str; 6] = [
+const BLOCKING: [&str; 8] = [
     "out_of_scope",
     "origin_blocked",
     "robots_blocked",
     "fetch_failed",
     "address_blocked",
     "dns_unresolved",
+    "circuit_open",
+    "retry_after_over_ceiling",
 ];
 
 /// Why a facet with no evidence is blocked: every trusted source was refused. Empty when

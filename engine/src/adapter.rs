@@ -43,6 +43,16 @@ pub trait Fetcher {
     fn resolve(&mut self, _host: &str, _port: u16) -> Result<Option<Vec<IpAddr>>> {
         Ok(None)
     }
+
+    /// A replay's recorded circuit decision for this attempt: `Some(true)` if it was
+    /// denied. `None`: decide now, with a breaker (RFC-0002 step 5).
+    fn recorded_denial(&self, _url: &str, _attempt: u32) -> Option<bool> {
+        None
+    }
+
+    /// Wait out a `Retry-After` before the next attempt. Only a live adapter really
+    /// waits; scripted and replayed runs advance the logical clock alone.
+    fn wait(&mut self, _seconds: u32) {}
 }
 
 /// The coordinator of a mesh run fetches nothing itself: every fetch is delegated.
@@ -122,6 +132,8 @@ pub struct ReplayFetcher {
     pub uncertain: BTreeMap<(String, u32), &'static str>,
     /// A live run's resolutions, per `host:port`, in the order the kernel made them.
     pub resolved: BTreeMap<String, VecDeque<Vec<IpAddr>>>,
+    /// Attempts a live run's circuit denied.
+    pub denied: std::collections::BTreeSet<(String, u32)>,
 }
 
 impl Fetcher for ReplayFetcher {
@@ -135,6 +147,10 @@ impl Fetcher for ReplayFetcher {
             .and_then(VecDeque::pop_front)
             .map(Some)
             .ok_or_else(|| Error::new("replay_miss", key))
+    }
+
+    fn recorded_denial(&self, url: &str, attempt: u32) -> Option<bool> {
+        Some(self.denied.contains(&(url.to_owned(), attempt)))
     }
 
     fn fetch(&mut self, url: &str, attempt: u32, _pin: Option<IpAddr>) -> Result<Response> {
