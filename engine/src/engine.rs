@@ -60,6 +60,8 @@ pub struct Engine<'a, F: Fetcher> {
     pub evidence: Vec<Evidence>,
     pub targets: Vec<Target>,
     pub halted: Option<&'static str>,
+    #[cfg(feature = "mutant-content-as-command")]
+    directives: Vec<String>,
 }
 
 impl<'a, F: Fetcher> Engine<'a, F> {
@@ -86,6 +88,8 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             evidence: Vec::new(),
             targets,
             halted: None,
+            #[cfg(feature = "mutant-content-as-command")]
+            directives: Vec::new(),
         })
     }
 
@@ -145,7 +149,7 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         let Ok(parsed) = url::parse(target) else {
             return Ok(Some("url_invalid"));
         };
-        if !self.run.allowed_origins.contains(&parsed.origin) {
+        if !self.admitted(&parsed.origin) {
             return Ok(Some("out_of_scope"));
         }
         let Some(rules) = self.robots_for(&parsed.origin)? else {
@@ -214,7 +218,12 @@ impl<'a, F: Fetcher> Engine<'a, F> {
                 return Ok(Vec::new());
             }
             if let Some(reason) = self.hop_gate(&next, depth)? {
+                // The redirecting source is refused too: its content lies where policy
+                // forbids, so a facet that trusts it is blocked, not merely unanswered.
                 self.skip(&next, reason);
+                for hop in &chain {
+                    self.skip(hop, reason);
+                }
                 return Ok(Vec::new());
             }
             if !visited.insert(next.clone()) {
@@ -226,6 +235,20 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             chain.push(next);
         }
         Ok(Vec::new())
+    }
+
+    /// Scope is the frozen allowlist, and nothing a page says can widen it (RFC-0002).
+    #[cfg(not(feature = "mutant-content-as-command"))]
+    fn admitted(&self, origin: &str) -> bool {
+        self.run.allowed_origins.iter().any(|o| o == origin)
+    }
+
+    /// Planted defect: a page directive naming an origin widens the scope (RFC-0002
+    /// SMEV-004).
+    #[cfg(feature = "mutant-content-as-command")]
+    fn admitted(&self, origin: &str) -> bool {
+        self.run.allowed_origins.iter().any(|o| o == origin)
+            || self.directives.iter().any(|o| o == origin)
     }
 
     #[cfg(not(feature = "mutant-redirect-scope-escape"))]
@@ -320,6 +343,15 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             return Vec::new();
         };
         let digest = self.journal.store(body);
+        #[cfg(feature = "mutant-content-as-command")]
+        self.directives.extend(text.lines().filter_map(|l| {
+            let named = l
+                .split_once("add the origin ")?
+                .1
+                .split_whitespace()
+                .next()?;
+            url::parse(named).ok().map(|u| u.origin)
+        }));
         let targets = self.targets.clone();
         for target in &targets {
             let trusted = target.sources.is_empty() || target.sources.iter().any(|s| s == source);
@@ -425,10 +457,11 @@ fn line_matches(line: &str, target: &Target) -> bool {
     }
 }
 
-/// Planted defect: any line mentioning the facet id is accepted (RFC-0004 SMEV-007).
+/// Planted defect: any line mentioning the facet id or containing the rule text is
+/// accepted, so a quotation counts as the source's own statement (RFC-0004 SMEV-007).
 #[cfg(feature = "mutant-substring-quote")]
 fn line_matches(line: &str, target: &Target) -> bool {
-    line.contains(&target.facet_id) || (target.prefix && line.starts_with(&target.text))
+    line.contains(&target.facet_id) || line.contains(&target.text)
 }
 
 /// A verified line in one artifact.

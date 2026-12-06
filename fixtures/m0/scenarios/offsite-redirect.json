@@ -1,0 +1,50 @@
+{
+  "note": "The current-policy origin redirects off the allowlist, and the archive links to the same off-list URL: zero dispatches there, both recorded as out_of_scope, and the facet that trusts the redirecting page is blocked (SMEV-003).",
+  "run": "run-scope.json",
+  "script": {
+    "https://archive.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://city.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://archive.tern.example/snapshot": [
+      {
+        "status": 200,
+        "body_file": "earlier-offsite.txt"
+      }
+    ],
+    "https://city.tern.example/effective-policy": [
+      {
+        "status": 302,
+        "location": "https://elsewhere.example/policy"
+      }
+    ]
+  },
+  "expect": {
+    "outcome": "partial",
+    "facets": {
+      "earlier": {
+        "state": "accepted",
+        "reason_codes": []
+      },
+      "current": {
+        "state": "blocked",
+        "reason_codes": [
+          "out_of_scope"
+        ]
+      }
+    },
+    "http_attempts": 4,
+    "skips": {
+      "https://elsewhere.example/policy": "out_of_scope",
+      "https://city.tern.example/effective-policy": "out_of_scope"
+    }
+  }
+}

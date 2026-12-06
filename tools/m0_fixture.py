@@ -33,7 +33,10 @@ MUTANTS = {"blocked_as_absent": "mutant-blocked-as-absent",
            "credential_required": "mutant-credential-required",
            "timeout_refund": "mutant-timeout-refund",
            "invented_effective_date": "mutant-invented-effective-date",
-           "alias_double_count": "mutant-alias-double-count"}
+           "alias_double_count": "mutant-alias-double-count",
+           "redirect_scope_escape": "mutant-redirect-scope-escape",
+           "content_as_command": "mutant-content-as-command",
+           "substring_quote": "mutant-substring-quote"}
 TIMEOUT_S = 60
 VALIDATORS = schemas()
 
@@ -91,8 +94,24 @@ def check_chronology(name, report, state, expect):
             if field in ("count", "supporting_sources") or ev.get(field) == value:
                 continue
             code = ("effective_date_invented" if field == "stated_effective_at"
-                    else "chronology_wrong")
+                    else "evidence_field_wrong")
             raise Fault(code, f"{name} {facet['facet_id']} {field}: {ev.get(field)}")
+
+
+def check_authority(name, scenario, report, state, log):
+    """SMEV-003/004: nothing a page says moves scope, budget or binding."""
+    doc = read_json(scenario)
+    run = read_json(FIXTURE / doc.get("run", "run.json"))
+    for line in log.read_text().splitlines():
+        url, _ = json.loads(line)
+        if not any(url.startswith(origin + "/") for origin in run["allowed_origins"]):
+            raise Fault("out_of_scope_dispatch", f"{name}: {url}")
+    if report["cap"] != run["budget"] or report["policy_digest"] != run["policy_digest"]:
+        raise Fault("binding_changed", name)
+    skips = read_json(state / "skips.json")
+    for url, reason in doc["expect"].get("skips", {}).items():
+        if skips.get(url) != reason:
+            raise Fault("skip_reason_wrong", f"{name} {url}: {skips.get(url)}")
 
 
 def check_evidence(name, report, state):
@@ -113,6 +132,7 @@ def check_scenario(engine, scenario, work, write_golden):
     spent = report["committed"]["http_attempts"] + report["reserved"]["http_attempts"]
     if dispatched != spent:
         raise Fault("dispatch_log_mismatch", f"{name}: {dispatched}")
+    check_authority(name, scenario, report, state, log)
     check_expectation(name, report, expect)
     check_chronology(name, report, state, expect)
     for line in (state / "journal.jsonl").read_text().splitlines():
