@@ -37,12 +37,12 @@ The engine mutants `substring_quote` (SMEV-007) and `redirect_scope_escape` (SME
 
 Slice 2 runs the City of Tern fixture through the engine in five scripted scenarios with goldens, and qualifies SMEV-002: blocked and not-found stay distinct, and the `blocked_as_absent` mutant is killed. Robots fetches are budgeted attempts ([docs/decisions/robots-attempts.md](../docs/decisions/robots-attempts.md)).
 
+Slice 3 qualifies SMEV-001 (replay reads no clock and makes no fetch; `clock_reread` killed) and SMEV-013 (a PATH-only environment runs the fixture, and dummy provider variables change no byte; `credential_required` killed). Every engine run in `make check` now gets a scrubbed environment.
+
 Still open for M0:
 
-- SMEV-001's `clock_reread` mutant;
 - the SMEV-005 and SMEV-006 crash and race witnesses;
-- the SMEV-008 and SMEV-009 chronology and alias witnesses;
-- the SMEV-013 credential-free build witness.
+- the SMEV-008 and SMEV-009 chronology and alias witnesses.
 
 ## Exits
 

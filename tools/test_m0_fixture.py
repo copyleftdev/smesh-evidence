@@ -1,4 +1,4 @@
-"""Failing control for the M0 fixture: blocked must never read as absent (SMEV-002)."""
+"""Failing controls for the M0 fixture: SMEV-001, SMEV-002 and SMEV-013."""
 import unittest
 
 import m0_fixture
@@ -6,10 +6,19 @@ from check import Fault
 
 
 class FixtureMutants(unittest.TestCase):
-    def test_blocked_as_absent_killed(self):
+    def assert_killed(self, mutant, code):
         with self.assertRaises(Fault) as caught:
-            m0_fixture.check_fixture("blocked_as_absent")
-        self.assertEqual(caught.exception.code, "facet_state_wrong")
+            m0_fixture.check_fixture(mutant)
+        self.assertEqual(caught.exception.code, code)
+
+    def test_blocked_as_absent_killed(self):
+        self.assert_killed("blocked_as_absent", "facet_state_wrong")
+
+    def test_clock_reread_killed(self):
+        self.assert_killed("clock_reread", "replay_mismatch")
+
+    def test_credential_required_killed(self):
+        self.assert_killed("credential_required", "credential_required")
 
 
 if __name__ == "__main__":

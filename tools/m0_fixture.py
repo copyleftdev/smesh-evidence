@@ -6,7 +6,11 @@ the fixture server's own log, recomputes every evidence record from stored artif
 requires byte-identical offline replay, and compares the happy run with the committed
 goldens in fixtures/m0/expected.
 
-    python3 tools/m0_fixture.py [--mutant blocked_as_absent] [--write-golden]
+    python3 tools/m0_fixture.py [--mutant NAME] [--write-golden]
+
+It also runs the happy scenario with no environment beyond PATH and again with dummy
+provider variables, and requires identical reports (RFC-0007 SMEV-013). Replay must be
+byte-identical for every scenario (RFC-0001 SMEV-001).
 """
 import argparse
 import json
@@ -19,21 +23,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from check import Fault, digest, read_json  # noqa: E402
-from engine_gym import build_engine  # noqa: E402
+from engine_gym import DUMMY_CREDENTIALS, build_engine, engine_env  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "fixtures/m0"
-MUTANTS = {"blocked_as_absent": "mutant-blocked-as-absent"}
+MUTANTS = {"blocked_as_absent": "mutant-blocked-as-absent",
+           "clock_reread": "mutant-clock-reread",
+           "credential_required": "mutant-credential-required"}
 TIMEOUT_S = 60
 
 
-def run_scenario(engine, scenario, work):
+def run_scenario(engine, scenario, work, env=None):
     work.mkdir(parents=True)
     state, log = work / "state", work / "dispatch.log"
     cmd = [str(engine), "run", str(FIXTURE / "run.json"), "--policy",
            str(FIXTURE / "policy.json"), "--state-dir", str(state), "--exec", sys.executable,
            str(ROOT / "tools/fixture_serve.py"), "--script", str(scenario), "--log", str(log)]
-    done = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S)
+    done = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S,
+                          env=env or engine_env())
     if done.returncode != 0:
         raise Fault("engine_failed", f"{scenario.stem}: {done.stderr.strip()}")
     return json.loads(done.stdout), state, log
@@ -71,7 +78,8 @@ def check_scenario(engine, scenario, work, write_golden):
     check_expectation(name, report, expect)
     check_evidence(name, report, state)
     replayed = subprocess.run([str(engine), "replay", "--state-dir", str(state)],
-                              capture_output=True, text=True, timeout=TIMEOUT_S)
+                              capture_output=True, text=True, timeout=TIMEOUT_S,
+                              env=engine_env())
     if replayed.returncode != 0 or json.loads(replayed.stdout) != report:
         raise Fault("replay_mismatch", f"{name}: {replayed.stderr.strip()}")
     if name == "happy":
@@ -91,11 +99,32 @@ def compare_golden(state, write_golden):
             raise Fault("golden_drift", rel)
 
 
+def require_no_credentials(engine, work):
+    """SMEV-013, first half: a PATH-only environment is enough to run."""
+    try:
+        return run_scenario(engine, FIXTURE / "scenarios/happy.json", work / "no-credentials")
+    except Fault as fault:
+        raise Fault("credential_required", str(fault)) from fault
+
+
+def require_credential_blind(engine, clean, work):
+    """SMEV-013, second half: dummy provider variables change nothing."""
+    report, state, _ = clean
+    dummy, dummy_state, _ = run_scenario(engine, FIXTURE / "scenarios/happy.json",
+                                         work / "dummy-credentials", engine_env(DUMMY_CREDENTIALS))
+    same = (state / "report.json").read_bytes() == (dummy_state / "report.json").read_bytes()
+    if not same or report != dummy:
+        raise Fault("credential_sensitive", "report differs when provider variables are set")
+
+
 def check_fixture(mutant=None, write_golden=False):
     engine = build_engine(MUTANTS.get(mutant))
     scenarios = sorted((FIXTURE / "scenarios").glob("*.json"))
     with tempfile.TemporaryDirectory() as scratch:
-        return [check_scenario(engine, s, Path(scratch), write_golden) for s in scenarios]
+        clean = require_no_credentials(engine, Path(scratch) / "credentials")
+        results = [check_scenario(engine, s, Path(scratch), write_golden) for s in scenarios]
+        require_credential_blind(engine, clean, Path(scratch) / "credentials")
+        return results
 
 
 def main():
