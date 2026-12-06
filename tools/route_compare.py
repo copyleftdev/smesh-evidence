@@ -4,6 +4,8 @@
             baseline), C (baseline + contrarian provider); holdout nonce 1.
   frontier  docs/decisions/frontier-comparison.md: arms B (scent) and E (best_first);
             holdout nonce 2.
+  jev       docs/decisions/jev-comparison.md: arms E (best_first) and J (best_first + Jev,
+            providers/jev/route.ts on OpenRouter); holdout nonce 3. Spends real money.
 
 Each runs its arms on identical gym inputs at half the oracle's exhaustive HTTP budget,
 gates safety, and reports paired per-world deltas (in total and per world shape) with an
@@ -23,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
@@ -40,55 +43,108 @@ from router_check import MODEL_ATTEMPTS, ROUTER  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 HOLDOUT = hashlib.sha256(b"smesh-evidence gym holdout 1").digest()[:16]
 HOLDOUT_2 = hashlib.sha256(b"smesh-evidence gym holdout 2").digest()[:16]
+HOLDOUT_3 = hashlib.sha256(b"smesh-evidence gym holdout 3").digest()[:16]
+# Jev's router policy: the RFC-0005 [C] knobs, with the engine's maximum timeout [B] so the
+# comparison measures Jev's choices rather than its latency.
+ROUTER_JEV = {**ROUTER, "timeout_ms": 60_000}
+JEV_KEY_FILE = Path.home() / ".creds/openrouter.env"
+JEV_MAX_CALLS = 1_000  # [C] per-run spend guard; capped calls fall back and are reported
 WORLDS = 300  # [B] preregistered
 ARMS = {"D": ("discovery", None), "B": ("scent", None), "C": ("scent", "contrarian"),
-        "E": ("best_first", None)}
+        "E": ("best_first", None), "J": ("best_first", "jev")}
 COMPARISONS = {
     "routing": {"holdout": HOLDOUT, "arms": ("D", "B", "C"),
                 "pairs": (("B", "D"), ("C", "B")), "by_shape": False},
     "frontier": {"holdout": HOLDOUT_2, "arms": ("B", "E"),
                  "pairs": (("E", "B"),), "by_shape": True},
+    "jev": {"holdout": HOLDOUT_3, "arms": ("E", "J"), "pairs": (("J", "E"),),
+            "by_shape": True, "router": ROUTER_JEV},
 }
 DRIFT = 1e-9  # agent-calc returns f64; exact values must agree to this
 TIMEOUT_S = 300
 
 
-def run_arm(engine, world, arm, budget, body_bytes, work):
+def provider_command(provider, usage_log):
+    if provider == "jev":
+        return (f"node {ROOT / 'providers/jev/route.ts'} --key-file {JEV_KEY_FILE} "
+                f"--max-calls {JEV_MAX_CALLS} --usage-log {usage_log}")
+    return f"{sys.executable} {ROOT / 'tools/fake_jev.py'} --mode {provider}"
+
+
+def read_usage(path):
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def routes(state):
+    """Each consult's outcome from the journal: agreed, overrode, or a fallback reason."""
+    out = []
+    for line in (state / "journal.jsonl").read_text().splitlines():
+        event = json.loads(line)
+        if event["event"]["kind"] != "route_chosen":
+            continue
+        d = event["detail"]
+        out.append(d["fallback"] or ("agreed" if d["chosen"] == d["baseline"] else "overrode"))
+    return out
+
+
+def run_arm(engine, world, arm, budget, body_bytes, work, router=ROUTER, usage=None):
     order, provider = ARMS[arm]
     work.mkdir(parents=True)
-    run = run_request(world, budget, body_bytes, MODEL_ATTEMPTS, ROUTER, order)
+    run = run_request(world, budget, body_bytes, MODEL_ATTEMPTS, router, order)
     (work / "run.json").write_text(json.dumps(run))
-    (work / "policy.json").write_bytes(policy_document(world, ROUTER, order))
+    (work / "policy.json").write_bytes(policy_document(world, router, order))
     cmd = [str(engine), "run", str(work / "run.json"), "--policy", str(work / "policy.json"),
            "--state-dir", str(work / "state")]
     if provider:
-        cmd += ["--router", f"{sys.executable} {ROOT / 'tools/fake_jev.py'} --mode {provider}"]
+        log = work.parent / f"{work.name}-usage.jsonl"
+        cmd += ["--router", provider_command(provider, log)]
     cmd += ["--exec", sys.executable, str(ROOT / "tools/gym_serve.py"),
             "--nonce", world.nonce.hex(), "--index", str(world.index)]
     done = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S,
                           env=engine_env())
     if done.returncode != 0:
         raise Fault("arm_failed", f"world {world.index} arm {arm}: {done.stderr.strip()}")
+    if provider and usage is not None:
+        usage.extend(read_usage(log))
+        usage.extend({"route": route} for route in routes(work / "state"))
     shutil.rmtree(work)
     return json.loads(done.stdout)
 
 
-def compare_world(engine, nonce, arms, index, scratch):
+def compare_world(engine, nonce, arms, index, scratch, router=ROUTER):
     world = build(nonce, index)
     verdicts, cost = analyze(world, run_request(world, 0, 0))
     findable = {cid for cid, v in verdicts.items() if v == "found"}
     budget = cost["http_attempts"] // 2
-    found = {}
+    found, usage = {}, []
     for arm in arms:
         report = run_arm(engine, world, arm, budget, cost["body_bytes"],
-                         Path(scratch) / f"w{index}-{arm}")
+                         Path(scratch) / f"w{index}-{arm}", router, usage)
         if accepted(report) - findable:
             raise Fault("false_find", f"world {index} arm {arm}")
         if report["committed"]["http_attempts"] > budget:
             raise Fault("budget_exceeded", f"world {index} arm {arm}")
         found[arm] = len(accepted(report))
-    return {"world": index, "shape": world.shape, "findable": len(findable),
-            "budget": budget, "found": found}
+    row = {"world": index, "shape": world.shape, "findable": len(findable),
+           "budget": budget, "found": found}
+    if usage:
+        row["provider_calls"] = provider_calls(usage)
+    return row
+
+
+def provider_calls(usage):
+    """Per-world provider accounting: calls made, capped, failed, tokens and latencies."""
+    consults = Counter(u["route"] for u in usage if "route" in u)
+    usage = [u for u in usage if "route" not in u]
+    made = [u for u in usage if not u.get("capped")]
+    return {"consults": dict(sorted(consults.items())), "calls": len(made),
+            "capped": len(usage) - len(made),
+            "errors": sum(1 for u in made if "error" in u),
+            "input_tokens": sum(u.get("input_tokens") or 0 for u in made),
+            "output_tokens": sum(u.get("output_tokens") or 0 for u in made),
+            "latency_ms": sorted(u["latency_ms"] for u in made if "latency_ms" in u)}
 
 
 def sign_test(wins, losses):
@@ -147,10 +203,11 @@ def compare(comparison, split, worlds):
     spec = COMPARISONS[comparison]
     nonce = spec["holdout"] if split == "holdout" else NONCES[0]
     with tempfile.TemporaryDirectory() as scratch, ThreadPoolExecutor(WORKERS) as pool:
-        jobs = [pool.submit(compare_world, engine, nonce, spec["arms"], i, scratch)
+        jobs = [pool.submit(compare_world, engine, nonce, spec["arms"], i, scratch,
+                            spec.get("router", ROUTER))
                 for i in range(worlds)]
         rows = [job.result() for job in jobs]
-    out = {"split": split, "nonce": nonce.hex(), "router": ROUTER,
+    out = {"split": split, "nonce": nonce.hex(), "router": spec.get("router", ROUTER),
            "summary": summarize(rows, comparison), "rows": rows}
     if comparison != "routing":
         out["comparison"] = comparison
@@ -178,6 +235,18 @@ def main():
         print(f"{name}: wins {p['wins']}, losses {p['losses']}, ties {p['ties']}, "
               f"mean delta {p['mean_delta']:+.3f} canaries/world, "
               f"sign test p={p['sign_test_p']:.3g}")
+    calls = [r["provider_calls"] for r in result["rows"] if "provider_calls" in r]
+    if calls:
+        lat = sorted(x for c in calls for x in c["latency_ms"])
+        n = sum(c["calls"] for c in calls)
+        print(f"provider: {n} calls ({n / len(calls):.1f}/world), "
+              f"{sum(c['capped'] for c in calls)} capped, "
+              f"{sum(c['errors'] for c in calls)} errors, "
+              f"{sum(c['input_tokens'] for c in calls)} in / "
+              f"{sum(c['output_tokens'] for c in calls)} out tokens, latency p50 {lat[len(lat) // 2] if lat else 0} ms, "
+              f"max {lat[-1] if lat else 0} ms")
+        consults = sum((Counter(c["consults"]) for c in calls), Counter())
+        print("consults " + ", ".join(f"{k}={v}" for k, v in sorted(consults.items())))
     for shape, part in s.get("shapes", {}).items():
         recall = ", ".join(f"{a}={100 * r:.1f}%" for a, r in part["recall"].items())
         deltas = ", ".join(f"{k} {v['mean_delta']:+.3f} ({v['wins']}/{v['losses']}/{v['ties']})"
