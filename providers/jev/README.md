@@ -1,8 +1,8 @@
 # Jev routing provider
 
-`route.ts` runs Jev (TypeSafe System One, via the MIT-licensed `@typesafe-ai/sdk`) as an RFC-0005 routing provider. The engine spawns it with `--router`, and it speaks contract `smesh-route-0.1` on stdin and stdout.
+`route.ts` runs Jev (TypeSafe System One, via the MIT-licensed `@typesafe-ai/sdk`) as an RFC-0005 routing provider. The engine spawns it with `--router`, and it speaks contract `smesh-route-0.2` on stdin and stdout.
 
-Each request becomes one Jev **Choice** question. The labels are the shortlisted candidate IDs, each described by its anchor text, plus `none`. The state holds only the unmet facets' questions. Jev never sees a URL, credential or tool. A `none` answer is sent as an abstention. Errors map to the protocol's error classes. Whatever Jev answers, the engine's validator decides.
+Each request becomes one Jev **Choice** question. The labels are the shortlisted candidate IDs, each described by its anchor text, plus `none`. The state holds the subjects sought: each unmet facet's distinctive words, which the engine sends as `focus`. Jev never sees a URL, credential or tool. A `none` answer is sent as an abstention. Errors map to the protocol's error classes. Whatever Jev answers, the engine's validator decides.
 
 Calls go to Jev on OpenRouter's System One endpoint (`https://openrouter.ai/api/v1/systemone`, model `typesafe/jev-1.14`), with your own OpenRouter key:
 

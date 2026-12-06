@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
@@ -44,9 +45,10 @@ ROOT = Path(__file__).resolve().parents[1]
 HOLDOUT = hashlib.sha256(b"smesh-evidence gym holdout 1").digest()[:16]
 HOLDOUT_2 = hashlib.sha256(b"smesh-evidence gym holdout 2").digest()[:16]
 HOLDOUT_3 = hashlib.sha256(b"smesh-evidence gym holdout 3").digest()[:16]
-# Jev's router policy: the RFC-0005 [C] knobs, with the engine's maximum timeout [B] so the
-# comparison measures Jev's choices rather than its latency.
-ROUTER_JEV = {**ROUTER, "timeout_ms": 60_000}
+# Jev's router policy (docs/decisions/jev-comparison.md): margin 0 and floor 0.5 [C] as in
+# RFC-0005; shortlist 64, the engine maximum [B], chosen on the tuning split; the engine's
+# maximum timeout [B], so the comparison measures Jev's choices rather than its latency.
+ROUTER_JEV = {**ROUTER, "shortlist": 64, "timeout_ms": 60_000}
 JEV_KEY_FILE = Path.home() / ".creds/openrouter.env"
 JEV_MAX_CALLS = 1_000  # [C] per-run spend guard; capped calls fall back and are reported
 WORLDS = 300  # [B] preregistered
@@ -87,6 +89,16 @@ def routes(state):
         d = event["detail"]
         out.append(d["fallback"] or ("agreed" if d["chosen"] == d["baseline"] else "overrode"))
     return out
+
+
+def openrouter_usage():
+    """Account-wide OpenRouter usage in USD, from the free /key endpoint (no model call)."""
+    keys = [line.split("=", 1)[1].strip() for line in JEV_KEY_FILE.read_text().splitlines()
+            if line.startswith("OPENROUTER_API_KEY=")]
+    request = urllib.request.Request("https://openrouter.ai/api/v1/key",
+                                     headers={"Authorization": f"Bearer {keys[-1]}"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.load(response)["data"]["usage"]
 
 
 def run_arm(engine, world, arm, budget, body_bytes, work, router=ROUTER, usage=None):
@@ -202,6 +214,7 @@ def compare(comparison, split, worlds):
     engine = build_engine(None)
     spec = COMPARISONS[comparison]
     nonce = spec["holdout"] if split == "holdout" else NONCES[0]
+    spent_before = openrouter_usage() if "J" in spec["arms"] else None
     with tempfile.TemporaryDirectory() as scratch, ThreadPoolExecutor(WORKERS) as pool:
         jobs = [pool.submit(compare_world, engine, nonce, spec["arms"], i, scratch,
                             spec.get("router", ROUTER))
@@ -211,6 +224,9 @@ def compare(comparison, split, worlds):
            "summary": summarize(rows, comparison), "rows": rows}
     if comparison != "routing":
         out["comparison"] = comparison
+    if spent_before is not None:
+        # Account-wide, so it includes any concurrent use of the same key.
+        out["openrouter_usd"] = round(openrouter_usage() - spent_before, 6)
     return out
 
 
@@ -243,10 +259,14 @@ def main():
               f"{sum(c['capped'] for c in calls)} capped, "
               f"{sum(c['errors'] for c in calls)} errors, "
               f"{sum(c['input_tokens'] for c in calls)} in / "
-              f"{sum(c['output_tokens'] for c in calls)} out tokens, latency p50 {lat[len(lat) // 2] if lat else 0} ms, "
+              f"{sum(c['output_tokens'] for c in calls)} out tokens, "
+              f"latency p50 {lat[len(lat) // 2] if lat else 0} ms, "
               f"max {lat[-1] if lat else 0} ms")
         consults = sum((Counter(c["consults"]) for c in calls), Counter())
         print("consults " + ", ".join(f"{k}={v}" for k, v in sorted(consults.items())))
+    if "openrouter_usd" in result:
+        usd = result["openrouter_usd"]
+        print(f"openrouter spend ${usd:.4f} (account-wide delta)")
     for shape, part in s.get("shapes", {}).items():
         recall = ", ".join(f"{a}={100 * r:.1f}%" for a, r in part["recall"].items())
         deltas = ", ".join(f"{k} {v['mean_delta']:+.3f} ({v['wins']}/{v['losses']}/{v['ties']})"

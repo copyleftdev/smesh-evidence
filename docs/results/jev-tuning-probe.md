@@ -28,3 +28,34 @@ This is a limit of the gym, not evidence about Jev. Its anchors carry exactly th
 ## What would test Jev
 
 Jev's value needs worlds where anchor meaning matters but word overlap doesn't. Examples: paraphrased or synonym anchors ("orchard" vs "fruit-tree registry"), misleading anchors, or decoy anchors that share the topic word but point away. That is a gym change (RFC-0008) and needs its own decision before any Jev holdout.
+
+## Round 2: realistic anchors (2026-12-05)
+
+The gym now writes realistic anchors (SMEV-019). Everything below is still on the tuning split.
+
+**First, the same framing.** On 20 worlds, at margin 0 or 1 and shortlist 8, 32 or 64, Jev still abstained on about 80% of consults and changed nothing. Two causes:
+
+- **Shortlist 8 hid the scent.** The baseline scores every paraphrased or generic link 0, so a shortlist of 8 was filled by depth and ID order, usually with site furniture and lures. Abstaining was correct.
+- **The framing buried the subject.** Shown 119 captured slates that did contain an on-topic paraphrase, Jev picked it in only 12.
+
+**Framing, tested offline on those 148 captured slates:**
+
+| State Jev sees | Picked the on-topic paraphrase (of 119) | Confident picks on slates without one (of 29) |
+|---|---|---|
+| The questions verbatim, "registration lines" framing (round 1) | 12 (3 at confidence ≥ 0.5) | 0 |
+| The questions verbatim, "judge by meaning" framing | 7 (2) | 0 |
+| Each question's distinctive words, "judge by meaning" framing | 99 (71) | 0 |
+
+The question boilerplate drowns the subject. The engine now sends each unmet facet's distinctive words as `focus` (contract `smesh-route-0.2`): the same features its baseline scores with, so the provider stays gym-agnostic.
+
+**End to end, 20 worlds, recall at half budget (E = best_first without a provider: 60.0%):**
+
+| Margin | Shortlist | J | Wins / losses / ties | Consults: agreed / overrode / abstained / below floor |
+|---|---|---|---|---|
+| 0 | 8 | 65.5% | 3 / 0 / 17 | 13 / 69 / 778 / 68 |
+| 0 | 64 | **76.4%** | 9 / 0 / 11 | 8 / 58 / 772 / 79 |
+| 1 | 8 | 67.3% | 4 / 0 / 16 | 160 / 71 / 809 / 110 |
+| 1 | 64 | 74.5% | 8 / 0 / 12 | 120 / 66 / 817 / 140 |
+
+Margin 0 with shortlist 64 is frozen for the holdout in [docs/decisions/jev-comparison.md](../decisions/jev-comparison.md). Jev made about 46 calls per world, with no errors and p50 latency near 180 ms. All Jev calls this session, about 9,500, cost $0.42 in total.
+
