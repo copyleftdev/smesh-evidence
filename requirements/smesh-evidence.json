@@ -166,5 +166,26 @@
   "requirement": "A live fetch connects only to the address the kernel judged for that hop: the adapter never resolves a name itself, so a DNS answer that changes after the check (rebinding) cannot direct a request to an unjudged address.",
   "mutation": "address_not_pinned",
   "gate": "S3"
+ },
+ {
+  "id": "SMEV-025",
+  "rfc": "RFC-0002",
+  "requirement": "While a live origin's circuit is open no request is sent to it: after the policy's number of consecutive failures (denial, rate limit, server error or adapter fault) every further attempt on that origin is journaled as denied, spends no ticket, and blocks its facet with `circuit_open` until the cooldown admits a probe.",
+  "mutation": "circuit_ignored",
+  "gate": "S3"
+ },
+ {
+  "id": "SMEV-026",
+  "rfc": "RFC-0002",
+  "requirement": "Live requests to one origin are spaced at least the policy's pacing interval apart, and a retry after a `Retry-After` at or under the ceiling waits that long in wall-clock time before it is sent.",
+  "mutation": "wait_skipped",
+  "gate": "S3"
+ },
+ {
+  "id": "SMEV-027",
+  "rfc": "RFC-0002",
+  "requirement": "A `Retry-After` above the operator's ceiling is never cut short: the URL is not retried in the run, and its facet is blocked with `retry_after_over_ceiling`.",
+  "mutation": "retry_after_clamped",
+  "gate": "S3"
  }
 ]

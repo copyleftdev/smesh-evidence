@@ -16,7 +16,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName};
@@ -97,11 +97,22 @@ pub struct LiveFetcher {
     resolver: Resolver,
     size_cap: u64,
     tls: Arc<rustls::ClientConfig>,
+    /// Step 5 pacing: least gap between two requests to one origin.
+    #[cfg_attr(feature = "mutant-wait-skipped", allow(dead_code))]
+    min_interval: Duration,
+    /// When each origin was last sent a request.
+    #[cfg_attr(feature = "mutant-wait-skipped", allow(dead_code))]
+    last_sent: BTreeMap<String, Instant>,
 }
 
 impl LiveFetcher {
     /// `ca`: an extra PEM trust anchor (local witnesses); the web PKI roots always apply.
-    pub fn new(resolver: Resolver, size_cap: u64, ca: Option<&Path>) -> Result<Self> {
+    pub fn new(
+        resolver: Resolver,
+        size_cap: u64,
+        ca: Option<&Path>,
+        min_interval: Duration,
+    ) -> Result<Self> {
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         if let Some(ca) = ca {
@@ -123,8 +134,29 @@ impl LiveFetcher {
             resolver,
             size_cap,
             tls: Arc::new(tls),
+            min_interval,
+            last_sent: BTreeMap::new(),
         })
     }
+
+    /// Sleep until `origin` may be sent another request, then mark it sent now.
+    #[cfg(not(feature = "mutant-wait-skipped"))]
+    fn pace(&mut self, origin: &str) {
+        if let Some(last) = self.last_sent.get(origin) {
+            let due = self.min_interval.saturating_sub(last.elapsed());
+            if !due.is_zero() {
+                std::thread::sleep(due);
+            }
+        }
+        if self.last_sent.len() < MAX_HOSTS || self.last_sent.contains_key(origin) {
+            let _ = self.last_sent.insert(origin.to_owned(), Instant::now());
+        }
+    }
+
+    /// Planted defect: no pacing and no `Retry-After` wait (RFC-0002 SMEV-026).
+    #[cfg(feature = "mutant-wait-skipped")]
+    #[allow(clippy::unused_self)]
+    fn pace(&mut self, _origin: &str) {}
 
     #[cfg(not(feature = "mutant-address-not-pinned"))]
     #[allow(clippy::unused_self)]
@@ -149,10 +181,16 @@ impl Fetcher for LiveFetcher {
         Ok(Some(self.resolver.lookup(host, port)))
     }
 
+    #[cfg(not(feature = "mutant-wait-skipped"))]
+    fn wait(&mut self, seconds: u32) {
+        std::thread::sleep(Duration::from_secs(u64::from(seconds)));
+    }
+
     fn fetch(&mut self, target: &str, _attempt: u32, pin: Option<IpAddr>) -> Result<Response> {
         let parsed = url::parse(target)?;
         let (host, port) = parsed.host_port()?;
         let ip = self.connect_to(&host, port, pin)?;
+        self.pace(&parsed.origin);
         let tcp = TcpStream::connect_timeout(&SocketAddr::new(ip, port), CONNECT_TIMEOUT)
             .or_else(|e| fail("adapter_io", e.to_string()))?;
         tcp.set_read_timeout(Some(IO_TIMEOUT))

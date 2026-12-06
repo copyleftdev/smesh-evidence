@@ -187,14 +187,26 @@ pub fn replay_fetcher(
             .and_then(|e| e.get("kind"))
             .and_then(Value::as_str);
         let detail = record.get("detail").unwrap_or(&Value::Null);
-        if matches!(kind, Some("operation_dispatched" | "address_refused"))
-            && let Some((host, addresses)) = resolution(detail)?
+        if matches!(
+            kind,
+            Some("operation_dispatched" | "address_refused" | "circuit_denied")
+        ) && let Some((host, addresses)) = resolution(detail)?
         {
             replay
                 .resolved
                 .entry(host)
                 .or_default()
                 .push_back(addresses);
+        }
+        if kind == Some("circuit_denied") {
+            let url = detail
+                .get("url")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let attempt = u32::try_from(field_u64(detail, "attempt")?)
+                .or_else(|e| fail("journal_invalid", e.to_string()))?;
+            let _ = replay.denied.insert((url.to_owned(), attempt));
+            continue;
         }
         if kind == Some("operation_uncertain") {
             let (key, code) = uncertain(detail)?;

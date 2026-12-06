@@ -74,3 +74,11 @@ Status: accepted 2026-12-06 with #61 slice 1.
 
 HTTP itself is a bounded HTTP/1.1 subset over `std::net` (`engine/src/live.rs`); a full HTTP client would bring a second stack for one GET per connection.
 
+## Live adapter: circuitbreaker-rs
+
+Status: accepted 2026-12-06 with #61 slice 2, at the owner's choice of crate.
+
+- **`circuitbreaker-rs` =0.1.1** (MIT OR Apache-2.0, default features only): per-origin circuits for RFC-0002 step 5 (`engine/src/circuit.rs`). It pulls in `parking_lot`, `ahash`, `atomic`, `once_cell` and `smallvec`; the lockfile gains 13 packages (with `lock_api`, `parking_lot_core`, `scopeguard`, `bitflags`, `zerocopy`, and `redox_syscall`, which only builds on Redox).
+- **Clock:** the crate reads `Instant::now()` directly and offers no clock to inject, so its open-to-half-open decision cannot be recomputed. The kernel journals every denial and replays decisions from the journal; nothing else in the engine depends on the wall clock. An injectable clock upstream would let replay recompute decisions, and let tests move time without sleeping.
+- **Configuration used:** the default policy with the rate-based trip disabled (`min_throughput` = `u64::MAX`), so only `consecutive_failures` opens a circuit. `build_with_policy` (which panics without a policy) is not used.
+

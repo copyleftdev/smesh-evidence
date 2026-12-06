@@ -51,7 +51,8 @@
         "run_sealed",
         "signal_sent",
         "envelope_rejected",
-        "address_refused"
+        "address_refused",
+        "circuit_denied"
       ]
     },
     "task_id": {

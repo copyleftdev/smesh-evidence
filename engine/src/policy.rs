@@ -67,7 +67,43 @@ pub struct Policy {
 #[serde(deny_unknown_fields)]
 pub struct NetworkPolicy {
     pub allow_addresses: Vec<String>,
+    /// Step 5 pacing. Required for a live run; operator configuration, never defaulted.
+    #[serde(default)]
+    pub pacing: Option<Pacing>,
+    /// Step 5 per-origin circuit. Required for a live run; operator configuration.
+    #[serde(default)]
+    pub circuit: Option<Circuit>,
 }
+
+/// Per-origin spacing and the most a `Retry-After` may ask the run to wait.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Pacing {
+    /// Least wall-clock gap between two requests to one origin.
+    pub min_interval_ms: u64,
+    /// A `Retry-After` above this is not waited for: the URL is not retried.
+    pub retry_after_ceiling_s: u32,
+}
+
+/// When an origin's circuit opens and how it recovers (`circuitbreaker-rs` semantics).
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Circuit {
+    /// Consecutive failures (denial, rate limit, 5xx, adapter fault) that open it.
+    pub consecutive_failures: u64,
+    /// Wall-clock time open before probes are admitted.
+    pub cooldown_ms: u64,
+    /// Probes admitted while half-open.
+    pub probes: u32,
+    /// Consecutive probe successes that close it again.
+    pub consecutive_successes: u64,
+}
+
+/// Bounds on step 5 settings: input bounds, not tuned ([C]).
+pub const MAX_INTERVAL_MS: u64 = 60_000;
+pub const MAX_RETRY_AFTER_CEILING_S: u32 = 3_600;
+pub const MAX_COOLDOWN_MS: u64 = 3_600_000;
+pub const MAX_CIRCUIT_COUNT: u64 = 1_000;
 
 /// One SMESH of roles, each a separate worker with a pinned signing key.
 #[derive(Debug, Clone, Deserialize)]
@@ -171,7 +207,41 @@ impl Policy {
             serde_json::from_slice(bytes).or_else(|e| fail("policy_invalid", e.to_string()))?;
         policy.validate(run)?;
         let _ = policy.exemptions()?;
+        policy.validate_step5()?;
         Ok(policy)
+    }
+
+    fn validate_step5(&self) -> Result<()> {
+        let network = self.network.as_ref();
+        let pacing_ok = network.and_then(|n| n.pacing).is_none_or(|p| {
+            p.min_interval_ms <= MAX_INTERVAL_MS
+                && p.retry_after_ceiling_s <= MAX_RETRY_AFTER_CEILING_S
+        });
+        let circuit_ok = network.and_then(|n| n.circuit).is_none_or(|c| {
+            (1..=MAX_CIRCUIT_COUNT).contains(&c.consecutive_failures)
+                && (1..=MAX_CIRCUIT_COUNT).contains(&c.consecutive_successes)
+                && c.cooldown_ms <= MAX_COOLDOWN_MS
+                && (1..=u32::try_from(MAX_CIRCUIT_COUNT).unwrap_or(u32::MAX)).contains(&c.probes)
+        });
+        if !(pacing_ok && circuit_ok) {
+            return fail("policy_invalid", "network pacing or circuit out of bounds");
+        }
+        Ok(())
+    }
+
+    /// Step 5 settings for a live run, which must state both.
+    pub fn step5(&self) -> Result<(Pacing, Circuit)> {
+        let network = self.network.as_ref();
+        match (
+            network.and_then(|n| n.pacing),
+            network.and_then(|n| n.circuit),
+        ) {
+            (Some(pacing), Some(circuit)) => Ok((pacing, circuit)),
+            _ => fail(
+                "policy_invalid",
+                "a live run needs network.pacing and network.circuit",
+            ),
+        }
     }
 
     /// The exempted blocks, parsed. At most `address::MAX_EXEMPTIONS`.
