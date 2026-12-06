@@ -23,14 +23,25 @@ if ! (cd "$tree" && env -u GH_TOKEN -u GITHUB_TOKEN make check); then
     exit 1
 fi
 status success 'Local gate passed on PR head'
-# Branch protection can take several seconds to observe the new status.
-for attempt in {1..15}; do
+# Branch protection can take a minute or more to observe the new status. Poll for up to
+# 5 minutes ([C] a wall-clock bound, not tuned), then stop with a message rather than
+# attempting a merge GitHub will refuse.
+clean=no
+for attempt in {1..100}; do
     state=$(gh pr view "$pr" -R "$repo" --json headRefOid,mergeStateStatus)
-    [[ $(jq -r .headRefOid <<<"$state") == "$head" ]] || exit 1
+    [[ $(jq -r .headRefOid <<<"$state") == "$head" ]] || { echo "PR head moved" >&2; exit 1; }
     case $(jq -r .mergeStateStatus <<<"$state") in
-        CLEAN) break ;;
-        BLOCKED|UNKNOWN|UNSTABLE) sleep 2 ;;
+        CLEAN) clean=yes; break ;;
+        BLOCKED|UNKNOWN|UNSTABLE) sleep 3 ;;
         *) echo "PR requires attention: $state" >&2; exit 1 ;;
     esac
 done
-gh pr merge "$pr" -R "$repo" --squash --match-head-commit "$head"
+if [[ $clean != yes ]]; then
+    echo "Status posted but GitHub has not marked the PR mergeable after 5 minutes;" \
+         "rerun once it shows CLEAN: $state" >&2
+    exit 1
+fi
+if ! gh pr merge "$pr" -R "$repo" --squash --match-head-commit "$head"; then
+    # GitHub can merge and still report an error; trust the PR state, not the exit code.
+    [[ $(gh pr view "$pr" -R "$repo" --json state --jq .state) == MERGED ]] || exit 1
+fi
