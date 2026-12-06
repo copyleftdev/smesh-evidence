@@ -134,7 +134,8 @@
         "discovery",
         "best_first"
       ],
-      "description": "Frontier order: scent baseline within a breadth-first level (default), discovery order (breadth-first ablation), or best_first (one pool ranked by score, then depth)."
+      "description": "Frontier order: best_first (default; one pool ranked by score, then depth, with depth repair), scent (baseline within a breadth-first level) or discovery (breadth-first ablation).",
+      "default": "best_first"
     }
   }
 }

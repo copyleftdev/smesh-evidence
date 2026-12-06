@@ -49,15 +49,16 @@ pub struct Policy {
     /// Provider consultation settings, frozen in the policy digest. Absent: baseline only.
     #[serde(default)]
     pub router: Option<RouterPolicy>,
-    /// Frontier order: `scent` (baseline within a breadth-first level, default),
-    /// `discovery` (breadth-first, the M0 order; an ablation arm) or `best_first` (one pool
-    /// ranked by score, then depth; can follow a scented chain down).
+    /// Frontier order: `best_first` (default; one pool ranked by score, then depth, with
+    /// depth repair), `scent` (baseline within a breadth-first level) or `discovery`
+    /// (breadth-first, the M0 order). The latter two are ablation arms.
     #[serde(default = "default_order")]
     pub frontier_order: String,
 }
 
 fn default_order() -> String {
-    "scent".to_owned()
+    // Default since the frontier holdout (docs/results/frontier-holdout.md).
+    "best_first".to_owned()
 }
 
 /// RFC-0005 knobs. Every value is a candidate setting ([C] in docs/decisions/numbers.md).

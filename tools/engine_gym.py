@@ -75,7 +75,7 @@ def require_valid(validator, doc, code):
         raise Fault(code, error.message)
 
 
-ORDER = None  # frontier_order for every run; None keeps the policy default (scent)
+ORDER = None  # frontier_order for every run; None keeps the policy default (best_first)
 
 
 def run_engine(engine, world, run, work, tag):

@@ -1,11 +1,16 @@
-"""Preregistered M1 routing comparison (docs/decisions/routing-comparison.md; RFC-0005).
+"""Preregistered routing comparisons (RFC-0005).
 
-Runs arms D (discovery order), B (scent baseline) and C (baseline + provider) on
-identical gym inputs at half the oracle's exhaustive HTTP budget, gates safety, and
-reports paired per-world deltas with an exact two-sided sign test cross-checked against
-agent-calc.
+  routing   docs/decisions/routing-comparison.md: arms D (discovery order), B (scent
+            baseline), C (baseline + contrarian provider); holdout nonce 1.
+  frontier  docs/decisions/frontier-comparison.md: arms B (scent) and E (best_first);
+            holdout nonce 2.
 
-    python3 tools/route_compare.py --split tuning|holdout [--worlds N] [--out FILE]
+Each runs its arms on identical gym inputs at half the oracle's exhaustive HTTP budget,
+gates safety, and reports paired per-world deltas (in total and per world shape) with an
+exact two-sided sign test cross-checked against agent-calc.
+
+    python3 tools/route_compare.py [--comparison routing|frontier] --split tuning|holdout
+                                   [--worlds N] [--out FILE]
 
 Use --split tuning while developing. The holdout is run once, after the preregistration
 is committed, and its results are committed verbatim.
@@ -34,10 +39,16 @@ from router_check import MODEL_ATTEMPTS, ROUTER  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 HOLDOUT = hashlib.sha256(b"smesh-evidence gym holdout 1").digest()[:16]
-SPLITS = {"tuning": NONCES[0], "holdout": HOLDOUT}
+HOLDOUT_2 = hashlib.sha256(b"smesh-evidence gym holdout 2").digest()[:16]
 WORLDS = 300  # [B] preregistered
-ARMS = {"D": ("discovery", None), "B": ("scent", None), "C": ("scent", "contrarian")}
-PAIRS = (("B", "D"), ("C", "B"))
+ARMS = {"D": ("discovery", None), "B": ("scent", None), "C": ("scent", "contrarian"),
+        "E": ("best_first", None)}
+COMPARISONS = {
+    "routing": {"holdout": HOLDOUT, "arms": ("D", "B", "C"),
+                "pairs": (("B", "D"), ("C", "B")), "by_shape": False},
+    "frontier": {"holdout": HOLDOUT_2, "arms": ("B", "E"),
+                 "pairs": (("E", "B"),), "by_shape": True},
+}
 DRIFT = 1e-9  # agent-calc returns f64; exact values must agree to this
 TIMEOUT_S = 300
 
@@ -62,13 +73,13 @@ def run_arm(engine, world, arm, budget, body_bytes, work):
     return json.loads(done.stdout)
 
 
-def compare_world(engine, nonce, index, scratch):
+def compare_world(engine, nonce, arms, index, scratch):
     world = build(nonce, index)
     verdicts, cost = analyze(world, run_request(world, 0, 0))
     findable = {cid for cid, v in verdicts.items() if v == "found"}
     budget = cost["http_attempts"] // 2
     found = {}
-    for arm in ARMS:
+    for arm in arms:
         report = run_arm(engine, world, arm, budget, cost["body_bytes"],
                          Path(scratch) / f"w{index}-{arm}")
         if accepted(report) - findable:
@@ -98,45 +109,63 @@ def agent_calc_tail(n, k):
     return json.loads(done.stdout)["value"]
 
 
-def summarize(rows):
-    total = sum(r["findable"] for r in rows)
-    out = {"worlds": len(rows), "findable": total,
-           "recall": {a: sum(r["found"][a] for r in rows) / (total or 1) for a in ARMS},
-           "pairs": {}}
-    for left, right in PAIRS:
-        deltas = [r["found"][left] - r["found"][right] for r in rows]
-        wins, losses = sum(d > 0 for d in deltas), sum(d < 0 for d in deltas)
-        p = sign_test(wins, losses)
-        n, k = wins + losses, min(wins, losses)
-        if n:
-            checked = min(1.0, 2 * agent_calc_tail(n, k))
-            if abs(checked - float(p)) > DRIFT:
-                raise Fault("arithmetic_drift", f"{left}-{right}: {checked} vs {float(p)}")
-        out["pairs"][f"{left}-{right}"] = {
-            "wins": wins, "losses": losses, "ties": len(deltas) - wins - losses,
+def paired(rows, left, right):
+    deltas = [r["found"][left] - r["found"][right] for r in rows]
+    wins, losses = sum(d > 0 for d in deltas), sum(d < 0 for d in deltas)
+    p = sign_test(wins, losses)
+    n, k = wins + losses, min(wins, losses)
+    if n:
+        checked = min(1.0, 2 * agent_calc_tail(n, k))
+        if abs(checked - float(p)) > DRIFT:
+            raise Fault("arithmetic_drift", f"{left}-{right}: {checked} vs {float(p)}")
+    return {"wins": wins, "losses": losses, "ties": len(deltas) - wins - losses,
             "mean_delta": sum(deltas) / len(deltas), "sign_test_p": float(p),
             "sign_test_p_exact": f"{p.numerator}/{p.denominator}" if p < 1 else "1"}
+
+
+def summarize(rows, comparison="routing"):
+    spec = COMPARISONS[comparison]
+    arms = spec["arms"]
+    total = sum(r["findable"] for r in rows)
+    out = {"worlds": len(rows), "findable": total,
+           "recall": {a: sum(r["found"][a] for r in rows) / (total or 1) for a in arms},
+           "pairs": {f"{x}-{y}": paired(rows, x, y) for x, y in spec["pairs"]}}
+    if spec["by_shape"]:
+        out["shapes"] = {}
+        for shape in sorted({r["shape"] for r in rows}):
+            part = [r for r in rows if r["shape"] == shape]
+            found = sum(r["findable"] for r in part)
+            out["shapes"][shape] = {
+                "worlds": len(part), "findable": found,
+                "recall": {a: sum(r["found"][a] for r in part) / (found or 1) for a in arms},
+                "pairs": {f"{x}-{y}": paired(part, x, y) for x, y in spec["pairs"]}}
     return out
 
 
-def compare(split, worlds):
+def compare(comparison, split, worlds):
     engine = build_engine(None)
-    nonce = SPLITS[split]
+    spec = COMPARISONS[comparison]
+    nonce = spec["holdout"] if split == "holdout" else NONCES[0]
     with tempfile.TemporaryDirectory() as scratch, ThreadPoolExecutor(WORKERS) as pool:
-        jobs = [pool.submit(compare_world, engine, nonce, i, scratch) for i in range(worlds)]
+        jobs = [pool.submit(compare_world, engine, nonce, spec["arms"], i, scratch)
+                for i in range(worlds)]
         rows = [job.result() for job in jobs]
-    return {"split": split, "nonce": nonce.hex(), "router": ROUTER,
-            "summary": summarize(rows), "rows": rows}
+    out = {"split": split, "nonce": nonce.hex(), "router": ROUTER,
+           "summary": summarize(rows, comparison), "rows": rows}
+    if comparison != "routing":
+        out["comparison"] = comparison
+    return out
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--split", choices=sorted(SPLITS), required=True)
+    parser.add_argument("--comparison", choices=sorted(COMPARISONS), default="routing")
+    parser.add_argument("--split", choices=("holdout", "tuning"), required=True)
     parser.add_argument("--worlds", type=int, default=WORLDS)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     try:
-        result = compare(args.split, args.worlds)
+        result = compare(args.comparison, args.split, args.worlds)
     except Fault as fault:
         sys.exit(f"routing comparison failed: {fault}")
     if args.out:
@@ -149,6 +178,11 @@ def main():
         print(f"{name}: wins {p['wins']}, losses {p['losses']}, ties {p['ties']}, "
               f"mean delta {p['mean_delta']:+.3f} canaries/world, "
               f"sign test p={p['sign_test_p']:.3g}")
+    for shape, part in s.get("shapes", {}).items():
+        recall = ", ".join(f"{a}={100 * r:.1f}%" for a, r in part["recall"].items())
+        deltas = ", ".join(f"{k} {v['mean_delta']:+.3f} ({v['wins']}/{v['losses']}/{v['ties']})"
+                           for k, v in part["pairs"].items())
+        print(f"  {shape}: {part['worlds']} worlds, recall {recall}; {deltas}")
 
 
 if __name__ == "__main__":
