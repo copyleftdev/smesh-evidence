@@ -201,7 +201,7 @@ impl Worker {
             return fail("usage", USAGE);
         };
         let fetcher = ExecFetcher::spawn(program, program_args)?;
-        let (sealed, artifacts) = execute(&run, &policy, fetcher, None)?;
+        let (sealed, artifacts) = execute(&run, &policy, fetcher, None, None)?;
         fs::create_dir_all(&self.store).or_else(|e| fail("store_write_failed", e.to_string()))?;
         for (hex, body) in &artifacts {
             let path = self.store.join(hex);

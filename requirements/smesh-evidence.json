@@ -215,5 +215,19 @@
   "requirement": "An archive snapshot is a trusted source for a facet only if the facet's profile names the snapshot itself or the index it came from; a snapshot from any other index never supports the facet.",
   "mutation": "snapshot_trust_unscoped",
   "gate": "S3"
+ },
+ {
+  "id": "SMEV-032",
+  "rfc": "RFC-0003",
+  "requirement": "A coordinator killed at any journal boundary resumes from the journal it left: re-execution reproduces every complete line byte for byte, an operation dispatched but not settled stays reserved and is never sent again under its ticket, every request a source served is covered by committed or reserved budget, and the resumed run ends with the uninterrupted run's facet outcomes or an honest failure that names the interrupted work.",
+  "mutation": "interrupted_resent",
+  "gate": "S5"
+ },
+ {
+  "id": "SMEV-033",
+  "rfc": "RFC-0003",
+  "requirement": "The journal is written ahead: an event, and any artifact it cites, is on stable storage before the kernel performs the effect that follows it, so a crash leaves every line before the crash point and nothing after it but at most one torn line, which resume discards.",
+  "mutation": "journal_write_behind",
+  "gate": "S5"
  }
 ]

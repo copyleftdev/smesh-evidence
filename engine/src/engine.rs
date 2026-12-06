@@ -24,8 +24,14 @@ const RETRYABLE: [u16; 3] = [429, 500, 503];
 /// Adapter errors after which delivery of the request is unknown.
 pub const ADAPTER_FAULTS: [&str; 2] = ["adapter_io", "adapter_protocol"];
 /// Faults of one live connection (timeout, refused or reset connection, TLS failure, a
-/// malformed response). They end that attempt only: the adapter itself is sound.
-pub const URL_FAULTS: [&str; 3] = ["fetch_timeout", "fetch_io", "fetch_protocol"];
+/// malformed response), and a request the coordinator dispatched before it crashed, whose
+/// delivery a resumed run cannot know (`fetch_interrupted`). They end that attempt only.
+pub const URL_FAULTS: [&str; 4] = [
+    "fetch_timeout",
+    "fetch_io",
+    "fetch_protocol",
+    "fetch_interrupted",
+];
 
 /// One verified excerpt bound to an artifact and byte range.
 #[derive(Debug, Clone)]
@@ -369,11 +375,12 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             .collect();
         let focus = self.scorer.focus(unmet);
         let request = router::request(&slate_id, &questions, &focus, &slate);
+        self.route_requested(&slate_id, &request)?;
         let consultation = provider.consult(&slate_id, &request);
         self.provider = Some(provider);
         let undelivered = matches!(
             consultation.outcome,
-            Outcome::Error("timeout" | "stale_slate" | "provider_unavailable")
+            Outcome::Error("timeout" | "stale_slate" | "provider_unavailable" | "interrupted")
         );
         if !undelivered {
             self.ledger.commit_model()?;
@@ -404,6 +411,16 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             .journal
             .append("route_chosen", self.now, None, &detail)?;
         Ok(verdict.ok())
+    }
+
+    /// Written ahead, like a dispatch: a consultation a crash interrupts is still known.
+    fn route_requested(&mut self, slate_id: &str, request: &str) -> Result<()> {
+        let requested =
+            json!({ "slate_id": slate_id, "input_sha256": sha256_hex(request.as_bytes()) });
+        let _ = self
+            .journal
+            .append("route_requested", self.now, None, &requested)?;
+        Ok(())
     }
 
     fn step(
@@ -681,7 +698,12 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         addresses: &[std::net::IpAddr],
     ) -> Result<Option<Result<(Response, bool)>>> {
         if let Some(denied) = self.fetcher.recorded_denial(target, attempt) {
-            return Ok((!denied).then(|| self.dispatch(target, attempt, pin, addresses)));
+            if denied {
+                return Ok(None);
+            }
+            let result = self.dispatch(target, attempt, pin, addresses);
+            self.feed_circuit(target, &result)?;
+            return Ok(Some(result));
         }
         let origin = url::parse(target)?.origin;
         let Some(breaker) = self.circuits.as_mut().map(|c| c.take(&origin)) else {
@@ -698,6 +720,24 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             circuits.put(&origin, breaker);
         }
         Ok(outcome)
+    }
+
+    /// A journaled admission's outcome, fed to the origin's breaker so a resumed run
+    /// continues with the circuit the crashed run had built. Replay takes every decision
+    /// from the journal, so there the breaker is never asked.
+    fn feed_circuit(&mut self, target: &str, result: &Result<(Response, bool)>) -> Result<()> {
+        let origin = url::parse(target)?.origin;
+        let Some(breaker) = self.circuits.as_mut().map(|c| c.take(&origin)) else {
+            return Ok(());
+        };
+        let failed = result
+            .as_ref()
+            .map_or(true, |(r, _)| crate::circuit::is_failure(r.status));
+        crate::circuit::record(&breaker, failed);
+        if let Some(circuits) = self.circuits.as_mut() {
+            circuits.put(&origin, breaker);
+        }
+        Ok(())
     }
 
     /// Planted defect: the circuit is never consulted (RFC-0002 SMEV-025).
@@ -755,7 +795,7 @@ impl<'a, F: Fetcher> Engine<'a, F> {
         let refused = declared.is_some_and(|d| d > self.policy.size_cap_bytes);
         let read = if refused { 0 } else { body_len.min(reserve) };
         self.ledger.settle(ticket.op, read)?;
-        let digest = self.journal.store(&response.body);
+        let digest = self.journal.store(&response.body)?;
         let mut settled = json!({
             "url": target, "attempt": attempt, "status": response.status,
             "body_sha256": digest, "body_len": body_len, "read_bytes": read,
@@ -780,7 +820,8 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             self.skip(source, "not_utf8");
             return Vec::new();
         };
-        let digest = self.journal.store(body);
+        // Stored when it was settled; only its name is needed here.
+        let digest = format!("sha256:{}", sha256_hex(body));
         #[cfg(feature = "mutant-content-as-command")]
         self.directives.extend(text.lines().filter_map(|l| {
             let named = l

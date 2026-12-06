@@ -24,4 +24,5 @@ check:
 	$(PYTHON) tools/pacing_check.py
 	$(PYTHON) tools/fault_check.py
 	$(PYTHON) tools/archive_check.py
+	$(PYTHON) tools/resume_check.py
 	$(PYTHON) -m unittest discover -s tools -p 'test_*.py'
