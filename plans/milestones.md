@@ -79,7 +79,9 @@ M1's exit list is met with a real provider. Holdout nonces 1–3 are spent.
 
 Slice 1 qualifies SMEV-011's verifier. Signed envelopes use Ed25519 over a domain-separated RFC 8785 form, with a pinned key registry, a replay store, fencing epochs and named rejection reasons. `tools/envelope_check.py` recomputes the signatures independently in Python (byte-identical), checks one acceptance and 13 named rejections, and kills `missing_audience_check`.
 
-Still open for M2: the mesh with explicitly assigned live and archive roles, where results are admitted only through the verifier (SMEV-012); stale-worker fencing end to end; the shared root cap; and the local A2A and QUIC adapters.
+Slice 2 qualifies SMEV-012 and SMEV-011's "no evidence accepted" half. One mesh has explicitly assigned live and archive roles as separate worker processes. Grants are reserved in the root ledger before dispatch, and messages are admitted only through the verifier. The coordinator re-reads artifacts and re-checks every excerpt. `tools/mesh_check.py` runs four scenarios (happy, archive killed, unpinned key, forged excerpt) with byte-identical replay and the root cap checked in every one, and kills `unreached_branch_complete`.
+
+Still open for M2: reassignment with a bumped fencing epoch, and its stale-worker witness; the local A2A and QUIC adapters.
 
 ## Exits
 

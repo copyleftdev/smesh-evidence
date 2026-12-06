@@ -4,10 +4,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use crate::adapter::Fetcher;
+use crate::adapter::{Fetcher, NoFetch};
+use crate::coordinator::{crawl_mesh, replay_mesh};
 use crate::engine::Engine;
 use crate::error::{Result, fail};
 use crate::journal::{replay_fetcher, replay_provider};
+use crate::mesh::Mesh;
 use crate::policy::{Policy, sha256_hex};
 use crate::report::{Sealed, seal};
 use crate::request::RunRequest;
@@ -38,6 +40,18 @@ pub fn execute<F: Fetcher>(
 ) -> Result<(Sealed, BTreeMap<String, Vec<u8>>)> {
     let mut engine = Engine::new(run, policy, fetcher, provider)?;
     engine.crawl()?;
+    let sealed = seal(&mut engine)?;
+    Ok((sealed, engine.journal.artifacts().clone()))
+}
+
+/// Run a mesh to completion and seal. The coordinator fetches nothing itself.
+pub fn execute_mesh<M: Mesh>(
+    run: &RunRequest,
+    policy: &Policy,
+    mesh: &mut M,
+) -> Result<(Sealed, BTreeMap<String, Vec<u8>>)> {
+    let mut engine = Engine::new(run, policy, NoFetch, None)?;
+    crawl_mesh(&mut engine, mesh)?;
     let sealed = seal(&mut engine)?;
     Ok((sealed, engine.journal.artifacts().clone()))
 }
@@ -82,9 +96,13 @@ pub fn replay(dir: &Path) -> Result<String> {
     let journal = String::from_utf8(read_bounded(&dir.join("journal.jsonl"))?)
         .or_else(|e| fail("journal_invalid", e.to_string()))?;
     let artifacts = load_artifacts(&dir.join("artifacts"))?;
-    let fetcher = replay_fetcher(&journal, &artifacts)?;
-    let provider = replay_provider(&journal)?;
-    let (sealed, _) = execute(&run, &policy, fetcher, provider)?;
+    let (sealed, _) = if policy.mesh.is_some() {
+        execute_mesh(&run, &policy, &mut replay_mesh(&journal, artifacts)?)?
+    } else {
+        let fetcher = replay_fetcher(&journal, &artifacts)?;
+        let provider = replay_provider(&journal)?;
+        execute(&run, &policy, fetcher, provider)?
+    };
     let stored = read_bounded(&dir.join("report.json"))?;
     if sealed.journal != journal {
         return fail("replay_mismatch", "journal differs");

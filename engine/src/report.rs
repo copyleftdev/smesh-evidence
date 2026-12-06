@@ -81,6 +81,9 @@ fn facet_states<F: Fetcher>(engine: &Engine<'_, F>) -> (Vec<Value>, [usize; 3]) 
                                "evidence_ids": ids, "reason_codes": [],
                                "supporting_sources": supporting_sources(&found) });
             }
+            if let Some(state) = mesh_state(engine, &facet.facet_id, facet.required, &mut counts) {
+                return state;
+            }
             let blocked = blocked_reasons(engine, &facet.facet_id);
             counts[1] = counts[1].saturating_add(usize::from(facet.required));
             if !blocked.is_empty() {
@@ -96,6 +99,49 @@ fn facet_states<F: Fetcher>(engine: &Engine<'_, F>) -> (Vec<Value>, [usize; 3]) 
         })
         .collect();
     (facets, counts)
+}
+
+/// Whether a facet whose assignment was lost still counts as open. It does: losing the
+/// assignment is not an answer (RFC-0006 SMEV-012).
+#[cfg(not(feature = "mutant-unreached-branch-complete"))]
+const LOST_COUNTS_OPEN: bool = true;
+
+/// Planted defect: a facet with no pending assignment counts as complete (SMEV-012).
+#[cfg(feature = "mutant-unreached-branch-complete")]
+const LOST_COUNTS_OPEN: bool = false;
+
+/// A mesh facet with no admitted evidence: lost with its assignment, or the verified
+/// worker's own blocked or unresolved verdict. `None` outside a mesh.
+fn mesh_state<F: Fetcher>(
+    engine: &Engine<'_, F>,
+    facet_id: &str,
+    required: bool,
+    counts: &mut [usize; 3],
+) -> Option<Value> {
+    let open = usize::from(required);
+    if let Some(reason) = engine.lost.get(facet_id) {
+        if LOST_COUNTS_OPEN {
+            counts[1] = counts[1].saturating_add(open);
+        }
+        return Some(
+            json!({ "facet_id": facet_id, "state": "unresolved", "evidence_ids": [],
+                            "reason_codes": ["assignment_lost", reason],
+                            "supporting_sources": 0 }),
+        );
+    }
+    let (state, reasons) = engine.remote.get(facet_id)?;
+    counts[1] = counts[1].saturating_add(open);
+    if state == "blocked" {
+        counts[2] = counts[2].saturating_add(open);
+    }
+    let mut reasons = reasons.clone();
+    if reasons.is_empty() {
+        reasons.push("not_found_in_checked_sources".to_owned());
+    }
+    Some(
+        json!({ "facet_id": facet_id, "state": state, "evidence_ids": [],
+                 "reason_codes": reasons, "supporting_sources": 0 }),
+    )
 }
 
 /// PRD outcomes: failed (an infrastructure fault halted the run), satisfied, partial,
@@ -150,7 +196,10 @@ pub fn seal<F: Fetcher>(engine: &mut Engine<'_, F>) -> Result<Sealed> {
             committed.body_bytes.saturating_add(reserved.body_bytes),
         )?,
         model_attempts: 0,
-        delegations: 0,
+        delegations: sub(
+            cap.delegations,
+            committed.delegations.saturating_add(reserved.delegations),
+        )?,
     };
     let report = json!({
         "contract_version": "0.1",

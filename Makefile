@@ -19,4 +19,5 @@ check:
 	$(PYTHON) tools/engine_gym.py --order scent
 	$(PYTHON) tools/router_check.py
 	$(PYTHON) tools/envelope_check.py
+	$(PYTHON) tools/mesh_check.py
 	$(PYTHON) -m unittest discover -s tools -p 'test_*.py'

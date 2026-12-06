@@ -1,0 +1,53 @@
+{
+  "attempts_per_url": 3,
+  "contract_version": "0.1",
+  "extractor": "markdown-links-v1",
+  "mesh": {
+    "coordinator_id": "coordinator",
+    "reply_timeout_ms": 10000,
+    "roles": [
+      {
+        "capability_id": "live-docs",
+        "key_id": "live.k1",
+        "role_id": "live",
+        "seeds": [
+          "https://city.tern.example/effective-policy"
+        ],
+        "senses_signal": true
+      },
+      {
+        "capability_id": "archive",
+        "key_id": "archive.k1",
+        "role_id": "archive",
+        "seeds": [
+          "https://archive.tern.example/snapshot"
+        ],
+        "senses_signal": false
+      }
+    ]
+  },
+  "policy_id": "tern-permit-v1",
+  "profiles": {
+    "official-archive": {
+      "rule": "line_prefix",
+      "sources": [
+        "https://archive.tern.example/snapshot"
+      ],
+      "template": "A permit is required for gatherings over"
+    },
+    "official-policy": {
+      "rule": "line_prefix",
+      "sources": [
+        "https://city.tern.example/effective-policy"
+      ],
+      "template": "A permit is required for gatherings over"
+    }
+  },
+  "redirect_cap": 5,
+  "robots": "fail_closed",
+  "seeds": [
+    "https://archive.tern.example/snapshot",
+    "https://city.tern.example/effective-policy"
+  ],
+  "size_cap_bytes": 2097152
+}

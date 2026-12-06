@@ -2,6 +2,8 @@
 //!
 //!   smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR
 //!       [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...]
+//!   smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR --mesh MESH.json
+//!   smesh-evidence worker ... (see worker.rs)
 //!   smesh-evidence replay --state-dir DIR
 
 use std::path::PathBuf;
@@ -10,14 +12,16 @@ use std::process::ExitCode;
 use smesh_evidence::adapter::ExecFetcher;
 use smesh_evidence::envelope_cli;
 use smesh_evidence::error::{Error, Result, fail};
+use smesh_evidence::mesh::ExecMesh;
 use smesh_evidence::policy::Policy;
 use smesh_evidence::request::RunRequest;
 use smesh_evidence::router::{ExecProvider, RouteProvider};
-use smesh_evidence::state::{execute, persist, read_bounded, replay};
+use smesh_evidence::state::{execute, execute_mesh, persist, read_bounded, replay};
+use smesh_evidence::worker;
 
 const USAGE: &str = "usage: smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR \
-                     [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...] | replay --state-dir DIR | \
-                     envelope sign|verify ...";
+                     [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...] | run ... --mesh MESH.json | \
+                     worker ... | replay --state-dir DIR | envelope sign|verify ...";
 
 fn flag(args: &[String], name: &str) -> Result<String> {
     let at = args
@@ -75,6 +79,14 @@ fn run(args: &[String]) -> Result<String> {
     let run_path = PathBuf::from(args.first().ok_or_else(|| Error::new("usage", USAGE))?);
     let policy_path = PathBuf::from(flag(args, "--policy")?);
     let state = PathBuf::from(flag(args, "--state-dir")?);
+    if args.iter().any(|a| a == "--mesh") {
+        return run_mesh(
+            &run_path,
+            &policy_path,
+            &state,
+            &PathBuf::from(flag(args, "--mesh")?),
+        );
+    }
     let exec_at = args
         .iter()
         .position(|a| a == "--exec")
@@ -94,17 +106,41 @@ fn run(args: &[String]) -> Result<String> {
     Ok(sealed.report)
 }
 
+/// A mesh run: the policy's roles run as workers the mesh configuration names.
+fn run_mesh(
+    run_path: &std::path::Path,
+    policy_path: &std::path::Path,
+    state: &std::path::Path,
+    config: &std::path::Path,
+) -> Result<String> {
+    let run_bytes = read_bounded(run_path)?;
+    let policy_bytes = read_bounded(policy_path)?;
+    let request = RunRequest::from_json(&run_bytes)?;
+    let policy = Policy::load(&policy_bytes, &request)?;
+    if policy.mesh.is_none() {
+        return fail("policy_invalid", "--mesh needs a mesh policy");
+    }
+    let mut mesh = ExecMesh::load(config)?;
+    let (sealed, artifacts) = execute_mesh(&request, &policy, &mut mesh)?;
+    drop(mesh);
+    persist(state, &run_bytes, &policy_bytes, &sealed, &artifacts)?;
+    Ok(sealed.report)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
         Some("run") => run(args.get(1..).unwrap_or_default()),
         Some("replay") => flag(&args, "--state-dir").and_then(|d| replay(&PathBuf::from(d))),
+        Some("worker") => worker::command(args.get(1..).unwrap_or_default()),
         Some("envelope") => envelope_cli::command(args.get(1..).unwrap_or_default()),
         _ => fail("usage", USAGE),
     };
     match result {
         Ok(report) => {
-            println!("{report}");
+            if !report.is_empty() {
+                println!("{report}");
+            }
             ExitCode::SUCCESS
         }
         Err(error) => {

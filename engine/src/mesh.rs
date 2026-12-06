@@ -1,0 +1,315 @@
+//! Transport for one SMESH (RFC-0006): signed envelopes over line-delimited links.
+//!
+//! Each line is `{"envelope": <signed envelope>, "payload": "<exact payload text>"}`. The
+//! payload travels as a string so its digest is over exactly the bytes received. Page
+//! bodies never travel here: workers write artifacts to a content-addressed store and the
+//! coordinator re-reads and re-verifies them.
+//!
+//! `ExecMesh` runs each role as a child process speaking this protocol on stdin/stdout,
+//! and signs as the coordinator. `ReplayMesh` answers from a sealed journal: it re-serves
+//! the journaled signed lines and inbound messages, so offline replay needs no key.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::thread;
+use std::time::Duration;
+
+use ed25519_dalek::SigningKey;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::envelope::{self, Envelope, Registry};
+use crate::error::{Error, Result, fail};
+use crate::state::read_bounded;
+
+/// Longest message line read from a worker.
+pub const MAX_LINE_BYTES: u64 = 1 << 20;
+/// Most messages a replay journal may hold per role and direction.
+const MAX_QUEUED: usize = 4096;
+
+/// One message on a link.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wire {
+    pub envelope: Envelope,
+    pub payload: String,
+}
+
+/// What a receive produced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Inbound {
+    Line(String),
+    /// The worker's link closed: it exited or was killed.
+    Closed,
+    /// No message within the reply timeout.
+    TimedOut,
+}
+
+/// The coordinator's view of a mesh, live or replayed.
+pub trait Mesh {
+    fn registry(&self) -> &Registry;
+    /// Start `role_id`'s worker (live) or nothing (replay).
+    fn spawn(&mut self, role_id: &str) -> Result<()>;
+    /// Sign `envelope` as the coordinator, send it with `payload`, and return the wire line.
+    fn send(&mut self, role_id: &str, envelope: Envelope, payload: &str) -> Result<String>;
+    fn recv(&mut self, role_id: &str, timeout: Duration) -> Inbound;
+    /// An artifact's bytes from the content-addressed store, by `sha256:` digest.
+    fn artifact(&mut self, digest: &str) -> Option<Vec<u8>>;
+}
+
+/// Operator configuration for a live mesh (never part of the policy digest).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeshConfig {
+    pub coordinator_key_id: String,
+    /// File holding the coordinator's 32-byte Ed25519 seed as 64 hex characters.
+    pub coordinator_seed_file: PathBuf,
+    /// Pinned public keys (envelope registry format).
+    pub registry: PathBuf,
+    pub artifact_store: PathBuf,
+    /// Command line per role ID.
+    pub workers: BTreeMap<String, Vec<String>>,
+}
+
+/// Parse 64 hex characters into an Ed25519 signing key.
+pub fn signing_key(hex: &str) -> Result<SigningKey> {
+    let text = hex.trim();
+    if text.len() != 64 || !text.is_ascii() {
+        return fail("key_invalid", "seed must be 64 hex characters");
+    }
+    let mut bytes = [0u8; 32];
+    for (slot, pair) in bytes.iter_mut().zip(text.as_bytes().chunks(2)) {
+        let digits = std::str::from_utf8(pair).or_else(|_| fail("key_invalid", "seed hex"))?;
+        *slot = u8::from_str_radix(digits, 16).or_else(|_| fail("key_invalid", "seed hex"))?;
+    }
+    Ok(SigningKey::from_bytes(&bytes))
+}
+
+struct Link {
+    child: Child,
+    stdin: ChildStdin,
+    lines: Receiver<String>,
+}
+
+fn spawn_link(command: &[String]) -> Result<Link> {
+    let (program, args) = command
+        .split_first()
+        .ok_or_else(|| Error::new("mesh_config_invalid", "empty worker command"))?;
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .or_else(|e| fail("worker_spawn_failed", e.to_string()))?;
+    let stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| Error::new("worker_io", "stdin"))?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| Error::new("worker_io", "stdout"))?;
+    let (send, lines) = channel();
+    let _reader = thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        loop {
+            let mut line = String::new();
+            let read = (&mut reader).take(MAX_LINE_BYTES).read_line(&mut line);
+            if !matches!(read, Ok(n) if n > 0) || send.send(line).is_err() {
+                return;
+            }
+        }
+    });
+    Ok(Link {
+        child,
+        stdin,
+        lines,
+    })
+}
+
+/// A live mesh of worker processes.
+pub struct ExecMesh {
+    config: MeshConfig,
+    key: SigningKey,
+    registry: Registry,
+    links: BTreeMap<String, Link>,
+}
+
+impl std::fmt::Debug for ExecMesh {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ExecMesh")
+            .field("roles", &self.links.keys())
+            .finish_non_exhaustive()
+    }
+}
+
+impl ExecMesh {
+    pub fn load(path: &Path) -> Result<Self> {
+        let config: MeshConfig = serde_json::from_slice(&read_bounded(path)?)
+            .map_err(|e| Error::new("mesh_config_invalid", e.to_string()))?;
+        let seed = String::from_utf8(read_bounded(&config.coordinator_seed_file)?)
+            .map_err(|_| Error::new("key_invalid", "seed file is not UTF-8"))?;
+        let key = signing_key(&seed)?;
+        let registry = Registry::from_json(&read_bounded(&config.registry)?)?;
+        Ok(Self {
+            config,
+            key,
+            registry,
+            links: BTreeMap::new(),
+        })
+    }
+}
+
+impl Mesh for ExecMesh {
+    fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    fn spawn(&mut self, role_id: &str) -> Result<()> {
+        let command = self
+            .config
+            .workers
+            .get(role_id)
+            .ok_or_else(|| Error::new("mesh_config_invalid", format!("no worker {role_id}")))?;
+        let link = spawn_link(command)?;
+        if let Some(mut old) = self.links.insert(role_id.to_owned(), link) {
+            let _ = old.child.kill();
+        }
+        Ok(())
+    }
+
+    fn send(&mut self, role_id: &str, mut envelope: Envelope, payload: &str) -> Result<String> {
+        envelope.key_id.clone_from(&self.config.coordinator_key_id);
+        envelope::sign(&mut envelope, &self.key)?;
+        let wire = Wire {
+            envelope,
+            payload: payload.to_owned(),
+        };
+        let line = serde_json::to_string(&wire)
+            .map_err(|e| Error::new("envelope_invalid", e.to_string()))?;
+        if let Some(link) = self.links.get_mut(role_id) {
+            // A dead worker shows up on the next receive as a closed link.
+            let _ = writeln!(link.stdin, "{line}").and_then(|()| link.stdin.flush());
+        }
+        Ok(line)
+    }
+
+    fn recv(&mut self, role_id: &str, timeout: Duration) -> Inbound {
+        let Some(link) = self.links.get(role_id) else {
+            return Inbound::Closed;
+        };
+        match link.lines.recv_timeout(timeout) {
+            Ok(text) => Inbound::Line(text.trim_end().to_owned()),
+            Err(RecvTimeoutError::Timeout) => Inbound::TimedOut,
+            Err(RecvTimeoutError::Disconnected) => Inbound::Closed,
+        }
+    }
+
+    fn artifact(&mut self, digest: &str) -> Option<Vec<u8>> {
+        let hex = digest.strip_prefix("sha256:")?;
+        if hex.len() != 64 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        read_bounded(&self.config.artifact_store.join(hex)).ok()
+    }
+}
+
+impl Drop for ExecMesh {
+    fn drop(&mut self) {
+        for link in self.links.values_mut() {
+            let _ = link.child.kill();
+            let _ = link.child.wait();
+        }
+    }
+}
+
+/// A mesh rebuilt from a sealed journal: no processes, no keys, no store.
+#[derive(Debug, Default)]
+pub struct ReplayMesh {
+    registry: Registry,
+    sent: BTreeMap<String, VecDeque<String>>,
+    received: BTreeMap<String, VecDeque<Inbound>>,
+    artifacts: BTreeMap<String, Vec<u8>>,
+}
+
+impl ReplayMesh {
+    pub fn new(registry: Registry, artifacts: BTreeMap<String, Vec<u8>>) -> Self {
+        Self {
+            registry,
+            artifacts,
+            ..Self::default()
+        }
+    }
+
+    /// Queue one journaled message for `role_id`.
+    pub fn queue(&mut self, role_id: &str, outbound: bool, message: Inbound) -> Result<()> {
+        if outbound {
+            let Inbound::Line(line) = message else {
+                return fail("journal_invalid", "outbound message without a line");
+            };
+            let queue = self.sent.entry(role_id.to_owned()).or_default();
+            if queue.len() >= MAX_QUEUED {
+                return fail("journal_invalid", "too many outbound messages");
+            }
+            queue.push_back(line);
+        } else {
+            let queue = self.received.entry(role_id.to_owned()).or_default();
+            if queue.len() >= MAX_QUEUED {
+                return fail("journal_invalid", "too many inbound messages");
+            }
+            queue.push_back(message);
+        }
+        Ok(())
+    }
+}
+
+fn unsigned(mut value: Value) -> Value {
+    if let Value::Object(map) = &mut value {
+        let _ = map.remove("signature");
+        let _ = map.remove("key_id");
+    }
+    value
+}
+
+impl Mesh for ReplayMesh {
+    fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    fn spawn(&mut self, _role_id: &str) -> Result<()> {
+        Ok(())
+    }
+
+    /// Re-serve the journaled signed line, after checking it is the message the replayed
+    /// coordinator would have signed.
+    fn send(&mut self, role_id: &str, envelope: Envelope, payload: &str) -> Result<String> {
+        let line = self
+            .sent
+            .get_mut(role_id)
+            .and_then(VecDeque::pop_front)
+            .ok_or_else(|| Error::new("replay_mismatch", format!("no message for {role_id}")))?;
+        let wire: Wire = serde_json::from_str(&line)
+            .map_err(|e| Error::new("journal_invalid", e.to_string()))?;
+        let want = serde_json::to_value(&envelope).map(unsigned);
+        let got = serde_json::to_value(&wire.envelope).map(unsigned);
+        match (want, got) {
+            (Ok(w), Ok(g)) if w == g && wire.payload == payload => Ok(line),
+            _ => fail("replay_mismatch", format!("message to {role_id} differs")),
+        }
+    }
+
+    fn recv(&mut self, role_id: &str, _timeout: Duration) -> Inbound {
+        self.received
+            .get_mut(role_id)
+            .and_then(VecDeque::pop_front)
+            .unwrap_or(Inbound::Closed)
+    }
+
+    fn artifact(&mut self, digest: &str) -> Option<Vec<u8>> {
+        self.artifacts.get(digest.strip_prefix("sha256:")?).cloned()
+    }
+}

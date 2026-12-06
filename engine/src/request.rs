@@ -33,6 +33,8 @@ pub struct Facet {
 }
 
 /// Schema bound on paid model attempts (schemas/v1/run-request.json).
+/// Schema bound on delegated tasks per run.
+pub const MAX_DELEGATIONS: u64 = 1_000;
 pub const MAX_MODEL_ATTEMPTS: u64 = 10_000;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -88,11 +90,11 @@ impl RunRequest {
                 return fail("origin_not_normalized", origin);
             }
         }
-        if self.budget.delegations != 0 {
-            return fail(
-                "run_request_invalid",
-                "delegation arrives with meshes in M2",
-            );
+        if self.delegation_depth > 1 {
+            return fail("run_request_invalid", "nested delegation arrives in M3");
+        }
+        if self.budget.delegations > MAX_DELEGATIONS {
+            return fail("run_request_invalid", "delegations above the schema bound");
         }
         if self.budget.model_attempts > MAX_MODEL_ATTEMPTS {
             return fail(

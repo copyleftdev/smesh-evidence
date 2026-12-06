@@ -36,6 +36,16 @@ pub trait Fetcher {
     fn fetch(&mut self, url: &str, attempt: u32) -> Result<Response>;
 }
 
+/// The coordinator of a mesh run fetches nothing itself: every fetch is delegated.
+#[derive(Debug, Default)]
+pub struct NoFetch;
+
+impl Fetcher for NoFetch {
+    fn fetch(&mut self, url: &str, _attempt: u32) -> Result<Response> {
+        crate::error::fail("coordinator_fetch", url.to_owned())
+    }
+}
+
 #[derive(Debug)]
 pub struct ExecFetcher {
     child: Child,

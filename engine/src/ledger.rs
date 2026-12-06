@@ -38,6 +38,29 @@ pub enum Status {
 
 /// Bound on tickets per run (one per HTTP attempt); keeps the status table bounded.
 pub const MAX_TICKETS: u64 = 1_000_000;
+/// Bound on delegated grants per run: the run-request schema's delegation maximum.
+pub const MAX_GRANTS: u64 = 1_000;
+
+/// Capacity delegated to one mesh assignment: HTTP attempts, body bytes and one delegation
+/// (RFC-0006). The worker's own ledger is capped at the grant; the root commits what the
+/// worker reports spending, never more than the grant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Grant {
+    pub id: u64,
+    pub attempts: u64,
+    pub bytes: u64,
+}
+
+/// Where one grant stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrantStatus {
+    /// Reserved at the root; the assignment is outstanding.
+    Reserved,
+    /// The worker's verified result committed its spend; the rest returned.
+    Settled,
+    /// The assignment ended without a verified result: kept reserved, never refunded.
+    Lost,
+}
 
 #[derive(Debug, Clone)]
 pub struct Ledger {
@@ -46,6 +69,7 @@ pub struct Ledger {
     committed: Budget,
     reserved: Budget,
     tickets: BTreeMap<u64, (Ticket, Status)>,
+    grants: BTreeMap<u64, (Grant, GrantStatus)>,
 }
 
 const ZERO: Budget = Budget {
@@ -63,6 +87,73 @@ impl Ledger {
             committed: ZERO,
             reserved: ZERO,
             tickets: BTreeMap::new(),
+            grants: BTreeMap::new(),
+        }
+    }
+
+    /// Reserve a grant of `attempts` and `bytes` plus one delegation, all or nothing.
+    pub fn reserve_grant(&mut self, attempts: u64, bytes: u64) -> Result<Grant> {
+        let a = self.available;
+        if a.http_attempts < attempts || a.body_bytes < bytes || a.delegations < 1 {
+            return fail("budget_exhausted", "grant exceeds available capacity");
+        }
+        let count = u64::try_from(self.grants.len()).unwrap_or(u64::MAX);
+        if count >= MAX_GRANTS {
+            return fail("budget_exhausted", "grant table full");
+        }
+        let grant = Grant {
+            id: add(count, 1)?,
+            attempts,
+            bytes,
+        };
+        self.available.http_attempts = sub(a.http_attempts, attempts)?;
+        self.available.body_bytes = sub(a.body_bytes, bytes)?;
+        self.available.delegations = sub(a.delegations, 1)?;
+        self.reserved.http_attempts = add(self.reserved.http_attempts, attempts)?;
+        self.reserved.body_bytes = add(self.reserved.body_bytes, bytes)?;
+        self.reserved.delegations = add(self.reserved.delegations, 1)?;
+        let _ = self.grants.insert(grant.id, (grant, GrantStatus::Reserved));
+        self.check()?;
+        Ok(grant)
+    }
+
+    /// Commit a verified result's spend (at most the grant) and return the unused rest.
+    pub fn settle_grant(&mut self, id: u64, used_attempts: u64, read_bytes: u64) -> Result<()> {
+        let grant = self.outstanding_grant(id)?;
+        if used_attempts > grant.attempts || read_bytes > grant.bytes {
+            return fail("grant_overspent", format!("grant {id}"));
+        }
+        self.reserved.http_attempts = sub(self.reserved.http_attempts, grant.attempts)?;
+        self.reserved.body_bytes = sub(self.reserved.body_bytes, grant.bytes)?;
+        self.reserved.delegations = sub(self.reserved.delegations, 1)?;
+        self.committed.http_attempts = add(self.committed.http_attempts, used_attempts)?;
+        self.committed.body_bytes = add(self.committed.body_bytes, read_bytes)?;
+        self.committed.delegations = add(self.committed.delegations, 1)?;
+        let spare_attempts = sub(grant.attempts, used_attempts)?;
+        let spare_bytes = sub(grant.bytes, read_bytes)?;
+        self.available.http_attempts = add(self.available.http_attempts, spare_attempts)?;
+        self.available.body_bytes = add(self.available.body_bytes, spare_bytes)?;
+        let _ = self.grants.insert(id, (grant, GrantStatus::Settled));
+        self.check()
+    }
+
+    /// The assignment ended without a verified result. Its capacity stays reserved: the
+    /// worker may have spent any part of it (RFC-0003 SMEV-006, applied to delegation).
+    pub fn lose_grant(&mut self, id: u64) -> Result<()> {
+        let grant = self.outstanding_grant(id)?;
+        let _ = self.grants.insert(id, (grant, GrantStatus::Lost));
+        self.check()
+    }
+
+    pub fn grant_status(&self, id: u64) -> Option<GrantStatus> {
+        self.grants.get(&id).map(|(_, s)| *s)
+    }
+
+    fn outstanding_grant(&self, id: u64) -> Result<Grant> {
+        match self.grants.get(&id) {
+            Some((grant, GrantStatus::Reserved)) => Ok(*grant),
+            Some(_) => fail("grant_closed", id.to_string()),
+            None => fail("grant_unknown", id.to_string()),
         }
     }
 
@@ -294,6 +385,54 @@ mod tests {
             model_attempts: 0,
             delegations: 0,
         }
+    }
+
+    #[test]
+    fn grants_conserve_and_lost_grants_stay_reserved() {
+        let mut ledger = Ledger::new(Budget {
+            delegations: 2,
+            ..cap(4, 100)
+        });
+        let live = ledger.reserve_grant(2, 50).unwrap_or(Grant {
+            id: 0,
+            attempts: 0,
+            bytes: 0,
+        });
+        let archive = ledger.reserve_grant(2, 50).unwrap_or(Grant {
+            id: 0,
+            attempts: 0,
+            bytes: 0,
+        });
+        assert!(ledger.reserve_grant(0, 0).is_err(), "no delegation left");
+        assert!(
+            ledger.settle_grant(live.id, 3, 10).is_err(),
+            "overspend refused"
+        );
+        assert!(ledger.settle_grant(live.id, 2, 10).is_ok());
+        assert!(ledger.settle_grant(live.id, 2, 10).is_err(), "closed grant");
+        assert!(ledger.lose_grant(archive.id).is_ok());
+        assert_eq!(
+            ledger.committed(),
+            Budget {
+                delegations: 1,
+                ..cap(2, 10)
+            }
+        );
+        assert_eq!(
+            ledger.reserved(),
+            Budget {
+                delegations: 1,
+                ..cap(2, 50)
+            }
+        );
+        assert_eq!(
+            ledger.available(),
+            Budget {
+                delegations: 0,
+                ..cap(0, 40)
+            }
+        );
+        assert!(ledger.check().is_ok());
     }
 
     #[test]

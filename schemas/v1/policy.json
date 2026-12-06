@@ -136,6 +136,69 @@
       ],
       "description": "Frontier order: best_first (default; one pool ranked by score, then depth, with depth repair), scent (baseline within a breadth-first level) or discovery (breadth-first ablation).",
       "default": "best_first"
+    },
+    "mesh": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "RFC-0006 one SMESH with explicitly assigned roles. Absent: a single-process run. Requires delegation_depth 1.",
+      "required": [
+        "coordinator_id",
+        "roles",
+        "reply_timeout_ms"
+      ],
+      "properties": {
+        "coordinator_id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+        },
+        "reply_timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000
+        },
+        "roles": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role_id",
+              "capability_id",
+              "key_id",
+              "seeds",
+              "senses_signal"
+            ],
+            "properties": {
+              "role_id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+              },
+              "capability_id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+              },
+              "key_id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,95}$"
+              },
+              "seeds": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 256,
+                "items": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "senses_signal": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

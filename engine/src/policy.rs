@@ -1,6 +1,6 @@
 //! Run policy document. Its SHA-256 must equal the run request's `policy_digest`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -54,7 +54,37 @@ pub struct Policy {
     /// (breadth-first, the M0 order). The latter two are ablation arms.
     #[serde(default = "default_order")]
     pub frontier_order: String,
+    /// One mesh with explicitly assigned roles (RFC-0006). Absent: a single-process run.
+    #[serde(default)]
+    pub mesh: Option<MeshPolicy>,
 }
+
+/// One SMESH of roles, each a separate worker with a pinned signing key.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeshPolicy {
+    /// The coordinator's identity: issuer of offers, audience of results.
+    pub coordinator_id: String,
+    pub roles: Vec<Role>,
+    /// Wall-clock wait for any one worker message ([C], like the router timeout).
+    pub reply_timeout_ms: u64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Role {
+    pub role_id: String,
+    /// Facets whose `capability_id` equals this are assigned to this role.
+    pub capability_id: String,
+    pub key_id: String,
+    /// Where this role's sub-run starts; each must be in scope.
+    pub seeds: Vec<String>,
+    /// Whether the role receives the shared signal. Assignment never depends on it.
+    pub senses_signal: bool,
+}
+
+/// Most roles in one mesh: the PRD's starting limit of two active specialists ([C]).
+pub const MAX_ROLES: usize = 2;
 
 fn default_order() -> String {
     // Default since the frontier holdout (docs/results/frontier-holdout.md).
@@ -81,6 +111,38 @@ pub const MAX_ROUTER_TIMEOUT_MS: u64 = 60_000;
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
     crate::adapter::to_hex(&Sha256::digest(bytes))
+}
+
+fn validate_mesh(mesh: &MeshPolicy, run: &RunRequest) -> Result<()> {
+    let ids: BTreeSet<&str> = mesh.roles.iter().map(|r| r.role_id.as_str()).collect();
+    let caps: BTreeSet<&str> = mesh
+        .roles
+        .iter()
+        .map(|r| r.capability_id.as_str())
+        .collect();
+    let sane = (1..=MAX_ROLES).contains(&mesh.roles.len())
+        && ids.len() == mesh.roles.len()
+        && caps.len() == mesh.roles.len()
+        && !ids.contains(mesh.coordinator_id.as_str())
+        && (1..=MAX_ROUTER_TIMEOUT_MS).contains(&mesh.reply_timeout_ms)
+        && run.delegation_depth == 1;
+    if !sane {
+        return fail(
+            "policy_invalid",
+            "mesh roles, timeout or delegation depth out of range",
+        );
+    }
+    for role in &mesh.roles {
+        if role.seeds.is_empty() || role.seeds.len() > MAX_SEEDS {
+            return fail("policy_invalid", "role seed count out of range");
+        }
+        for seed in &role.seeds {
+            if !run.allowed_origins.contains(&url::parse(seed)?.origin) {
+                return fail("seed_out_of_scope", seed);
+            }
+        }
+    }
+    Ok(())
 }
 
 impl Policy {
@@ -122,6 +184,9 @@ impl Policy {
             if !sane {
                 return fail("policy_invalid", "router settings out of range");
             }
+        }
+        if let Some(mesh) = &self.mesh {
+            validate_mesh(mesh, run)?;
         }
         if self.seeds.is_empty() || self.seeds.len() > MAX_SEEDS {
             return fail("policy_invalid", "seed count out of range");
