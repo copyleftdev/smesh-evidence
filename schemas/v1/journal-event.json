@@ -40,6 +40,7 @@
         "budget_reserved",
         "operation_dispatched",
         "operation_settled",
+        "operation_uncertain",
         "route_chosen",
         "task_offered",
         "task_accepted",

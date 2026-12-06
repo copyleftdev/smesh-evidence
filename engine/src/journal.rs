@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::adapter::{ReplayFetcher, Response};
 use crate::clock;
+use crate::engine::ADAPTER_FAULTS;
 use crate::error::{Error, Result, add, fail};
 use crate::policy::sha256_hex;
 
@@ -115,10 +116,15 @@ pub fn replay_fetcher(
             .get("event")
             .and_then(|e| e.get("kind"))
             .and_then(Value::as_str);
+        let detail = record.get("detail").unwrap_or(&Value::Null);
+        if kind == Some("operation_uncertain") {
+            let (key, code) = uncertain(detail)?;
+            let _ = replay.uncertain.insert(key, code);
+            continue;
+        }
         if kind != Some("operation_settled") {
             continue;
         }
-        let detail = record.get("detail").unwrap_or(&Value::Null);
         let digest = detail
             .get("body_sha256")
             .unwrap_or(&Value::Null)
@@ -159,6 +165,25 @@ pub fn replay_fetcher(
         let _ = replay.recorded.insert((url, attempt), response);
     }
     Ok(replay)
+}
+
+/// An `operation_uncertain` record: the request key and the adapter fault it ended in.
+fn uncertain(detail: &Value) -> Result<((String, u32), &'static str)> {
+    let code = detail
+        .get("error")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let code = ADAPTER_FAULTS
+        .iter()
+        .find(|c| **c == code)
+        .ok_or_else(|| Error::new("journal_invalid", "operation_uncertain error"))?;
+    let url = detail
+        .get("url")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let attempt = u32::try_from(field_u64(detail, "attempt")?)
+        .or_else(|e| fail("journal_invalid", e.to_string()))?;
+    Ok(((url.to_owned(), attempt), code))
 }
 
 fn field_u64(detail: &Value, name: &'static str) -> Result<u64> {

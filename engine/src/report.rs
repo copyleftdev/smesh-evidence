@@ -94,9 +94,12 @@ fn facet_states<F: Fetcher>(engine: &Engine<'_, F>) -> (Vec<Value>, [usize; 3]) 
     (facets, counts)
 }
 
-/// PRD outcomes: satisfied, partial, blocked (nothing accepted, every open required
-/// facet refused), otherwise inconclusive.
-fn outcome([accepted, open, blocked]: [usize; 3]) -> &'static str {
+/// PRD outcomes: failed (an infrastructure fault halted the run), satisfied, partial,
+/// blocked (nothing accepted, every open required facet refused), otherwise inconclusive.
+fn outcome([accepted, open, blocked]: [usize; 3], halted: Option<&str>) -> &'static str {
+    if halted == Some("adapter_failed") {
+        return "failed";
+    }
     match (accepted, open) {
         (_, 0) => "satisfied",
         (0, _) if blocked == open => "blocked",
@@ -124,7 +127,7 @@ fn sealed_at(_now: i64) -> String {
 
 pub fn seal<F: Fetcher>(engine: &mut Engine<'_, F>) -> Result<Sealed> {
     let (facets, counts) = facet_states(engine);
-    let outcome = outcome(counts);
+    let outcome = outcome(counts, engine.halted);
     let digest = engine.journal.seal(engine.now, outcome)?;
     let ledger = &engine.ledger;
     ledger.check()?;

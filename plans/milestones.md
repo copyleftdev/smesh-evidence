@@ -39,9 +39,10 @@ Slice 2 runs the City of Tern fixture through the engine in five scripted scenar
 
 Slice 3 qualifies SMEV-001 (replay reads no clock and makes no fetch; `clock_reread` killed) and SMEV-013 (a PATH-only environment runs the fixture, and dummy provider variables change no byte; `credential_required` killed). Every engine run in `make check` now gets a scrubbed environment.
 
+Slice 4 qualifies SMEV-005 and SMEV-006 (gate S5). The ledger now tracks each ticket's status: an idempotent `settle`, and an `abandon` that refunds only tickets never marked dispatched. `budget-explore` checks every schedule of two workers, with a crash and a duplicate receipt, against the real ledger. The engine seals a dead adapter's run as `failed`, keeping the attempt reserved. Engine runs still keep their journal in memory until the run is sealed; resuming after an engine crash belongs to a later milestone.
+
 Still open for M0:
 
-- the SMEV-005 and SMEV-006 crash and race witnesses;
 - the SMEV-008 and SMEV-009 chronology and alias witnesses.
 
 ## Exits

@@ -23,14 +23,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from check import Fault, digest, read_json  # noqa: E402
-from engine_gym import DUMMY_CREDENTIALS, build_engine, engine_env  # noqa: E402
+from engine_gym import (  # noqa: E402
+    DUMMY_CREDENTIALS, build_engine, engine_env, require_valid, schemas)
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "fixtures/m0"
 MUTANTS = {"blocked_as_absent": "mutant-blocked-as-absent",
            "clock_reread": "mutant-clock-reread",
-           "credential_required": "mutant-credential-required"}
+           "credential_required": "mutant-credential-required",
+           "timeout_refund": "mutant-timeout-refund"}
 TIMEOUT_S = 60
+VALIDATORS = schemas()
 
 
 def run_scenario(engine, scenario, work, env=None):
@@ -56,6 +59,8 @@ def check_expectation(name, report, expect):
             raise Fault("facet_state_wrong", f"{name} {facet['facet_id']}: {got} != {want}")
     if report["committed"]["http_attempts"] != expect["http_attempts"]:
         raise Fault("attempts_wrong", f"{name}: {report['committed']}")
+    if report["reserved"]["http_attempts"] != expect.get("reserved_attempts", 0):
+        raise Fault("reserved_wrong", f"{name}: {report['reserved']}")
 
 
 def check_evidence(name, report, state):
@@ -73,9 +78,12 @@ def check_scenario(engine, scenario, work, write_golden):
     expect = read_json(scenario)["expect"]
     report, state, log = run_scenario(engine, scenario, work / name)
     dispatched = len(log.read_text().splitlines())
-    if dispatched != report["committed"]["http_attempts"]:
+    spent = report["committed"]["http_attempts"] + report["reserved"]["http_attempts"]
+    if dispatched != spent:
         raise Fault("dispatch_log_mismatch", f"{name}: {dispatched}")
     check_expectation(name, report, expect)
+    for line in (state / "journal.jsonl").read_text().splitlines():
+        require_valid(VALIDATORS["journal-event"], json.loads(line)["event"], "journal_shape")
     check_evidence(name, report, state)
     replayed = subprocess.run([str(engine), "replay", "--state-dir", str(state)],
                               capture_output=True, text=True, timeout=TIMEOUT_S,

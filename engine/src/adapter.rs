@@ -95,10 +95,15 @@ impl Drop for ExecFetcher {
 #[derive(Debug, Default)]
 pub struct ReplayFetcher {
     pub recorded: BTreeMap<(String, u32), Response>,
+    /// Requests whose delivery was unknown, with the adapter error they ended in.
+    pub uncertain: BTreeMap<(String, u32), &'static str>,
 }
 
 impl Fetcher for ReplayFetcher {
     fn fetch(&mut self, url: &str, attempt: u32) -> Result<Response> {
+        if let Some(code) = self.uncertain.get(&(url.to_owned(), attempt)) {
+            return fail(code, "replayed adapter fault");
+        }
         self.recorded
             .get(&(url.to_owned(), attempt))
             .cloned()

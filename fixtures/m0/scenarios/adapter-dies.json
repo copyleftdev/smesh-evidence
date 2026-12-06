@@ -1,0 +1,46 @@
+{
+  "note": "The adapter dies after receiving the current-page request: delivery is unknown, so the attempt stays reserved and the run fails.",
+  "script": {
+    "https://archive.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://city.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://archive.tern.example/snapshot": [
+      {
+        "status": 200,
+        "body_file": "earlier.txt"
+      }
+    ],
+    "https://city.tern.example/effective-policy": [
+      {
+        "die": true
+      }
+    ]
+  },
+  "expect": {
+    "outcome": "failed",
+    "facets": {
+      "current": {
+        "state": "unresolved",
+        "reason_codes": [
+          "not_found_in_checked_sources",
+          "adapter_failed"
+        ]
+      },
+      "earlier": {
+        "state": "accepted",
+        "reason_codes": []
+      }
+    },
+    "http_attempts": 3,
+    "reserved_attempts": 1
+  }
+}
