@@ -1,0 +1,45 @@
+{
+  "note": "The archive answers without the requirement: earlier is not found, never 'blocked'.",
+  "script": {
+    "https://archive.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://city.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://archive.tern.example/snapshot": [
+      {
+        "status": 200,
+        "body_file": "moved.txt"
+      }
+    ],
+    "https://city.tern.example/effective-policy": [
+      {
+        "status": 200,
+        "body_file": "current.txt"
+      }
+    ]
+  },
+  "expect": {
+    "outcome": "partial",
+    "facets": {
+      "current": {
+        "state": "accepted",
+        "reason_codes": []
+      },
+      "earlier": {
+        "state": "unresolved",
+        "reason_codes": [
+          "not_found_in_checked_sources"
+        ]
+      }
+    },
+    "http_attempts": 4
+  }
+}

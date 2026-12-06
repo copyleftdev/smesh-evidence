@@ -21,6 +21,7 @@ sha2 = "0.10"
 # Planted defects for failing controls. Never enabled in a release build.
 mutant-substring-quote = []
 mutant-redirect-scope-escape = []
+mutant-blocked-as-absent = []
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -113,6 +113,8 @@ def check_excerpt(text, start, end, excerpt):
 
 
 def check_report(run, report, evidence_by_id, bodies):
+    """`bodies` lists every fetched body, robots.txt included: robots fetches are budgeted
+    attempts (docs/decisions/robots-attempts.md)."""
     if errors("run-report", report):
         raise Fault("report_shape", str(errors("run-report", report)))
     if report["run_id"] != run["run_id"] or report["policy_digest"] != run["policy_digest"]:
@@ -149,10 +151,11 @@ def check_report_facets(run, report, evidence_by_id):
 def load_m0():
     base = ROOT / "fixtures/m0"
     run = read_json(base / "run.json")
-    evidence = [read_json(base / f"{k}.evidence.json") for k in BODIES]
+    report = read_json(base / "expected/report.json")
+    ids = [i for f in report["facets"] for i in f["evidence_ids"]]
+    evidence = [read_json(base / "expected" / f"{i}.json") for i in sorted(ids)]
     bodies = {k: (base / v).read_bytes() for k, v in BODIES.items()}
-    policy = (base / "policy.txt").read_bytes()
-    report = read_json(base / "report.shape-only.json")
+    policy = (base / "policy.json").read_bytes()
     return run, evidence, bodies, policy, report
 
 
@@ -160,8 +163,12 @@ def check_m0(run, evidence, bodies, policy, report):
     check_run(run)
     for ev in evidence:
         check_evidence(run, ev, bodies[ev["facet_id"]], digest(policy))
+    if errors("policy", json.loads(policy)):
+        raise Fault("policy_shape", str(errors("policy", json.loads(policy))))
+    robots = (ROOT / "fixtures/m0/robots.txt").read_bytes()
     by_id = {ev["evidence_id"]: ev for ev in evidence}
-    check_report(run, report, by_id, list(bodies.values()))
+    fetched = list(bodies.values()) + [robots] * len(run["allowed_origins"])
+    check_report(run, report, by_id, fetched)
 
 
 def load_trace():

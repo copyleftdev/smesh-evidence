@@ -35,11 +35,11 @@ On 300 gym worlds at exhaustive budget the engine passes all of these:
 
 The engine mutants `substring_quote` (SMEV-007) and `redirect_scope_escape` (SMEV-003) are killed. Both requirements are partly qualified; their RFC witnesses remain.
 
+Slice 2 runs the City of Tern fixture through the engine in five scripted scenarios with goldens, and qualifies SMEV-002: blocked and not-found stay distinct, and the `blocked_as_absent` mutant is killed. Robots fetches are budgeted attempts ([docs/decisions/robots-attempts.md](../docs/decisions/robots-attempts.md)).
+
 Still open for M0:
 
-- the City of Tern fixture run and its robots-attempt discrepancy (#16);
 - SMEV-001's `clock_reread` mutant;
-- the SMEV-002 blocked-versus-not-found witness;
 - the SMEV-005 and SMEV-006 crash and race witnesses;
 - the SMEV-008 and SMEV-009 chronology and alias witnesses;
 - the SMEV-013 credential-free build witness.

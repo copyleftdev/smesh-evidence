@@ -1,0 +1,43 @@
+{
+  "note": "The archive links to the current page, which is also a seed: one fetch, one acceptance.",
+  "script": {
+    "https://archive.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://city.tern.example/robots.txt": [
+      {
+        "status": 200,
+        "body_file": "robots.txt"
+      }
+    ],
+    "https://archive.tern.example/snapshot": [
+      {
+        "status": 200,
+        "body_file": "earlier-linking.txt"
+      }
+    ],
+    "https://city.tern.example/effective-policy": [
+      {
+        "status": 200,
+        "body_file": "current.txt"
+      }
+    ]
+  },
+  "expect": {
+    "outcome": "satisfied",
+    "facets": {
+      "current": {
+        "state": "accepted",
+        "reason_codes": []
+      },
+      "earlier": {
+        "state": "accepted",
+        "reason_codes": []
+      }
+    },
+    "http_attempts": 4
+  }
+}

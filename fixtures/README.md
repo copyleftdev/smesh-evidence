@@ -2,24 +2,31 @@
 
 ## m0: the City of Tern reference world
 
-Both approved origins route to a local scripted adapter, so no DNS lookup happens. The bytes in each `.txt` body serve as both the raw response and the canonical UTF-8 text, under extractor revision `plain-text-v1`. `run.json` carries the policy digest, which is the SHA-256 of `policy.txt`.
+`run.json` asks two required facets about the fictional City of Tern's permit policy:
 
-- The run is created at 03:00:00Z.
-- The archive is retrieved at 03:00:02Z. Its capture time is 2026-11-06T00:00:00Z, which is separate from the simulated retrieval.
-- The current page is retrieved at 03:00:03Z.
-- The run seals locally.
+- `current`, answered by the `official-policy` profile, which trusts only `https://city.tern.example/effective-policy`;
+- `earlier`, answered by `official-archive`, which trusts only `https://archive.tern.example/snapshot`.
 
-These times show only when each policy was observed; neither source states an effective date. Each excerpt is the whole line without its trailing newline. Each body is 52 bytes, so committed body bytes are 104.
+Both profiles use the `line_prefix` rule `A permit is required for gatherings over`: the first whole line that starts with it is the excerpt. `policy.json` is the engine policy, and its SHA-256 is the run's `policy_digest`.
 
-| Script | Expected |
+`tools/fixture_serve.py` serves each scenario in `scenarios/` over the engine's exec-adapter protocol, so there is no DNS and no network. `tools/m0_fixture.py` runs every scenario and checks:
+
+- its hand-written expectation;
+- dispatch, audited from the server's own log;
+- every evidence record, recomputed from stored artifacts;
+- byte-identical offline replay.
+
+| Scenario | Expected |
 |---|---|
-| Happy path | `satisfied`; `current` and `earlier` accepted; two HTTP attempts dispatched and settled; zero model attempts; zero delegations |
-| Archive blocked | `partial`; `current` accepted; `earlier` blocked; no change date asserted |
-| Both refused | `blocked` |
-| Duplicate receipt for `current` | No second acceptance or debit |
-| One character changed, same range | Rejected |
+| happy | `satisfied`: both facets accepted; 4 attempts (two robots, two pages; see docs/decisions/robots-attempts.md); 172 body bytes |
+| archive-blocked | `partial`: `earlier` is blocked with `fetch_failed`, never "not found" |
+| archive-unrelated | `partial`: `earlier` is unresolved with `not_found_in_checked_sources`, never "blocked" |
+| both-refused | `blocked`: both facets blocked; not inconclusive |
+| duplicate-discovery | `satisfied`: the archive links to the current page, which is also a seed; one fetch, one acceptance |
 
-`report.shape-only.json` is not an executed result. Its all-zero journal digest is a sentinel, and `replayable` is false. `make check` rejects a sentinel report that claims to be replayable. A real M0 run must produce an actual journal and pass offline replay.
+`expected/` holds the engine's happy-path report and evidence. `tools/m0_fixture.py` requires byte equality with them, and `make check` independently recomputes their digests, byte ranges and budget arithmetic from the fixture bodies. Regenerate them with `--write-golden` only together with a reviewed engine change.
+
+Retrieval times come from the engine's logical clock, which starts at `created_at`. They show only when each policy was observed; neither source states an effective date.
 
 ## invalid
 

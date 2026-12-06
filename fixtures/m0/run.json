@@ -3,7 +3,7 @@
   "run_id": "permit-demo-01",
   "goal": "Did the fictional City of Tern change its permit requirement?",
   "mode": "local",
-  "policy_digest": "sha256:360ba3175d4caf8c53d9fd125ebaffe26f8562926018cc46fa2f2f4743fa699a",
+  "policy_digest": "sha256:74f43244ee1ff204ba7540a24074b8863fd6d625d4c4b9e21a43095feba92a58",
   "created_at": "2026-12-06T03:00:00Z",
   "deadline": "2026-12-06T03:01:00Z",
   "seed": 42,
