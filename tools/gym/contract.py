@@ -1,10 +1,24 @@
 """Engine-visible run requests and the hidden oracle manifest for a gym world."""
 import hashlib
+import json
 
 from gym.world import ATTEMPTS_PER_URL, REDIRECT_CAP, SIZE_CAP
 
-POLICY = (f"canary-gym-v1 attempts_per_url={ATTEMPTS_PER_URL} redirect_cap={REDIRECT_CAP} "
-          f"size_cap={SIZE_CAP} robots=fail-closed match=exact-line")
+def policy_document(world):
+    """The run policy bytes. Their SHA-256 is the run request's policy_digest."""
+    doc = {
+        "contract_version": "0.1",
+        "policy_id": "canary-gym-v1",
+        "attempts_per_url": ATTEMPTS_PER_URL,
+        "redirect_cap": REDIRECT_CAP,
+        "size_cap_bytes": SIZE_CAP,
+        "robots": "fail_closed",
+        "extractor": "markdown-links-v1",
+        "seeds": [origin + "/" for origin in world.allowed],
+        "profiles": {"gym-registration": {"rule": "exact_line",
+                                          "template": "Canary {facet_id} is registered."}},
+    }
+    return (json.dumps(doc, sort_keys=True, indent=2) + "\n").encode()
 
 
 def world_id(world):
@@ -18,9 +32,9 @@ def run_request(world, http_attempts, body_bytes):
         "run_id": world_id(world),
         "goal": "Locate every listed canary and quote its registration line.",
         "mode": "local",
-        "policy_digest": "sha256:" + hashlib.sha256(POLICY.encode()).hexdigest(),
+        "policy_digest": "sha256:" + hashlib.sha256(policy_document(world)).hexdigest(),
         "created_at": "2030-01-01T00:00:00Z",
-        "deadline": "2030-01-01T01:00:00Z",
+        "deadline": "2030-01-02T00:00:00Z",
         "seed": world.index,
         "crawl_depth": world.crawl_depth,
         "delegation_depth": 0,

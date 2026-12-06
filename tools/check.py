@@ -210,7 +210,8 @@ def main():
         check_no_hosted_workflows()
     except Fault as fault:
         sys.exit(f"check failed: {fault}")
-    print(f"S1 {len(schemas)} schemas, {negatives} negative fixtures rejected, M0 fixtures recomputed")
+    print(f"S1 {len(schemas)} schemas, {negatives} negative fixtures rejected, "
+          "M0 fixtures recomputed")
     print(f"S2 {len(ledger)} requirements traced across {len(rfcs)} RFCs and milestones")
 
 

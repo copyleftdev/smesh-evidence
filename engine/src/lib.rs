@@ -1,0 +1,17 @@
+//! SMESH Evidence M0 engine: a deterministic, budgeted, journaled evidence run.
+//!
+//! The model ranks; the kernel authorizes. This slice has no model at all: a breadth-first
+//! frontier, a policy-bound fetch kernel, a four-dimension ledger, an exact-byte verifier,
+//! an append-only journal and offline replay.
+
+pub mod adapter;
+pub mod clock;
+pub mod engine;
+pub mod error;
+pub mod journal;
+pub mod ledger;
+pub mod policy;
+pub mod report;
+pub mod request;
+pub mod state;
+pub mod url;

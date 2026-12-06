@@ -4,8 +4,8 @@
     python3 tools/gym_cli.py replay --nonce HEX --index N --out DIR
 
 `fresh` draws a new random nonce, so every canary identifier is new. Each world
-writes run-N.json (give this to the engine) and manifest-N.json (keep it from the
-engine; score against it). The nonce is printed and stored in nonce.txt so the
+writes run-N.json and policy-N.json (give these to the engine) and manifest-N.json
+(keep it from the engine; score against it). The nonce is printed and stored in nonce.txt so the
 exact worlds and chaos can be rebuilt for replay.
 """
 import argparse
@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from gym.contract import manifest, run_request  # noqa: E402
+from gym.contract import manifest, policy_document, run_request  # noqa: E402
 from gym.oracle import analyze  # noqa: E402
 from gym.world import build  # noqa: E402
 
@@ -35,6 +35,7 @@ def write(worlds, out):
         verdicts, cost = analyze(world, run_request(world, 0, 0))
         run = run_request(world, cost["http_attempts"], cost["body_bytes"])
         (out / f"run-{world.index}.json").write_text(json.dumps(run, indent=2) + "\n")
+        (out / f"policy-{world.index}.json").write_bytes(policy_document(world))
         doc = manifest(world, verdicts, cost)
         (out / f"manifest-{world.index}.json").write_text(json.dumps(doc, indent=2) + "\n")
     return worlds[0].nonce.hex()

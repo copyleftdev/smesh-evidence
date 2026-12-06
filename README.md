@@ -41,6 +41,17 @@ make check PYTHON=.venv/bin/python
 
 `make check` validates seven schemas and rejects five negative fixtures. It recomputes the M0 fixture digests, byte ranges and budget conservation, and traces all 17 requirements into their RFCs and milestones. It runs the canary gym corpus: 600 seeded chaotic worlds, with three-way agreement between placement intent, oracle and reference crawl on every canary. It also runs a failing control for each check. It makes no network calls. Witnesses for the remaining obligations arrive one PR at a time ([milestones](plans/milestones.md)).
 
+## Engine (M0, in progress)
+
+`engine/` is the Rust M0 engine. It has a policy-bound fetch kernel (scope, fail-closed robots, depth, bounded retries, a gate on every redirect hop, a size cap), a four-dimension budget ledger, an exact byte-range verifier, an append-only journal with an artifact store, a sealed report and offline replay. It has no network of its own: adapters run as child processes.
+
+```
+smesh-evidence run run.json --policy policy.json --state-dir state/ --exec python3 tools/gym_serve.py --nonce HEX --index 0
+smesh-evidence replay --state-dir state/
+```
+
+`tools/engine_gym.py` scores it against the canary gym: it must find what the oracle says is findable, at exactly the oracle's cost, with replay byte-identical.
+
 ## Canary gym
 
 Every run generates a new synthetic internet. Canaries get fresh IDs and are hidden in wide, deep or mixed origins, under transient errors, rate limits, truncation, redirects, loops, scope escapes, robots blocks and injected decoy text. The engine has to find every canary that can be found, and say truthfully why it could not find each of the others ([RFC-0008](docs/rfcs/RFC-0008.md)).

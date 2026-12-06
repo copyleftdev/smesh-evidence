@@ -13,6 +13,37 @@ Every milestone exit needs its own evidence. A green `make check` covers only th
 
 `make check` runs S1 and S2 today, and runs the canary gym corpus (RFC-0008), which qualifies SMEV-014 to SMEV-017 against the reference crawl. It also recomputes the M0 fixtures (the fixture half of SMEV-007) and runs failing controls for each check. Every other requirement is specified but not yet qualified. Each one gets a qualification issue, and is qualified by adding its witness, clean control and mutation to `make check`.
 
+## M0 progress
+
+Slice 1 (issue #16) delivered the engine in `engine/`, with:
+
+- a fetch kernel (scope, fail-closed robots, depth, bounded retries, a gate on every redirect hop, a size cap);
+- the four-dimension ledger;
+- the breadth-first frontier;
+- the exact byte-range verifier;
+- the journal and artifact store;
+- the sealed report and offline replay.
+
+On 300 gym worlds at exhaustive budget the engine passes all of these:
+
+- its accepted facets equal the oracle's findable set;
+- it spends exactly the oracle's cost;
+- every evidence record recomputes from stored artifacts;
+- its skip reasons match the oracle;
+- replay is byte-identical;
+- the server's own log shows no out-of-scope or robots-disallowed dispatch.
+
+The engine mutants `substring_quote` (SMEV-007) and `redirect_scope_escape` (SMEV-003) are killed. Both requirements are partly qualified; their RFC witnesses remain.
+
+Still open for M0:
+
+- the City of Tern fixture run and its robots-attempt discrepancy (#16);
+- SMEV-001's `clock_reread` mutant;
+- the SMEV-002 blocked-versus-not-found witness;
+- the SMEV-005 and SMEV-006 crash and race witnesses;
+- the SMEV-008 and SMEV-009 chronology and alias witnesses;
+- the SMEV-013 credential-free build witness.
+
 ## Exits
 
 | Milestone | Build | Exit evidence | Requirements |
