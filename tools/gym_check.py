@@ -24,14 +24,16 @@ import json  # noqa: E402
 from gym.contract import manifest, policy_document, run_request, world_digest  # noqa: E402
 from gym.crawl import Crawl  # noqa: E402
 from gym.oracle import analyze  # noqa: E402
-from gym.world import build  # noqa: E402
+from gym.anchors import NAMES_TOPIC, PLAIN_STYLES, SCENT_STYLES, words  # noqa: E402
+from gym.world import TOPICS, build  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 WORLDS = 300  # [B] zero failures in 300 bounds per-world failure below 1% at 95% [T]
 NONCES = tuple(hashlib.sha256(f"smesh-evidence gym corpus {c}".encode()).digest()[:16]
                for c in "AB")
 FRACTIONS = ((1, 4), (1, 2), (3, 4))  # [C] budget sweep: reported, never gated
-MUTANTS = ("stale_canary_ids", "unseeded_chaos", "oracle_robots_blind", "decoy_accepted")
+MUTANTS = ("stale_canary_ids", "unseeded_chaos", "oracle_robots_blind", "decoy_accepted",
+           "anchor_echo")
 
 
 def validators():
@@ -70,10 +72,34 @@ def check_world(nonce, index, schemas, stats):
     if exhausted or (crawl.attempts, crawl.bytes) != (cost["http_attempts"], cost["body_bytes"]):
         raise Fault("cost_disagree", f"world {index} crawl {crawl.attempts}/{crawl.bytes} "
                                      f"oracle {cost}")
+    check_anchors(world, index, stats)
     sweep(world, run, cost, findable, index, stats)
     require_valid(schemas["gym-manifest"], manifest(world, verdicts, cost), "gym_manifest_shape")
     record(world, crawl, stats)
     return [c["canary_id"] for c in world.canaries]
+
+
+def check_anchors(world, index, stats):
+    """SMEV-019: each link's text obeys its style's word contract with the facet topics."""
+    links = [(url, target, anchor) for url in sorted(world.pages)
+             for target, anchor in world.pages[url].links]
+    if [(u, t) for u, t, _ in links] != [(a[0], a[1]) for a in world.anchors]:
+        raise Fault("anchor_style_wrong", f"world {index}: a link has no recorded style")
+    for (_, _, text), (_, _, role, style, topic) in zip(links, world.anchors):
+        found = words(text) & set(TOPICS)
+        expected = {topic} if style in NAMES_TOPIC else set()
+        if found != expected:
+            raise Fault("anchor_style_wrong", f"world {index} {role}/{style} {text!r}")
+        stats[f"anchor:{world.shape}:{role}:{style}"] += 1
+
+
+def check_anchor_coverage(stats):
+    shapes = sorted(k[6:] for k in stats if k.startswith("shape:"))
+    for shape in shapes:
+        for role, styles in (("scent", SCENT_STYLES), ("plain", PLAIN_STYLES)):
+            for style in styles:
+                if not stats[f"anchor:{shape}:{role}:{style}"]:
+                    raise Fault("anchor_style_unreached", f"{shape} {role}/{style}")
 
 
 def check_claims(crawl, findable, index):
@@ -116,7 +142,17 @@ def check_corpus(worlds):
                     raise Fault("canary_id_reused", cid)
                 seen.add(cid)
     stats["canaries_unique"] = len(seen)
+    check_anchor_coverage(stats)
     return stats
+
+
+def anchor_line(stats):
+    totals = Counter()
+    for key, value in stats.items():
+        if key.startswith("anchor:"):
+            _, _, role, style = key.split(":")
+            totals[f"{role}/{style}"] += value
+    return " ".join(f"{k}={v}" for k, v in sorted(totals.items()))
 
 
 def summary(stats, worlds):
@@ -135,6 +171,7 @@ def summary(stats, worlds):
         f"unfindable-named, {stats['decoy:near_miss']} near-miss",
         f"gym exhaustive crawl: intent = oracle = crawl on every canary; "
         f"{stats['attempts']} attempts equal oracle cost; 0 decoys accepted",
+        f"gym anchors: {anchor_line(stats)}; every style in every shape, word contract held",
         f"gym budget sweep (reported, not gated): {recall} of findable canaries",
     ])
 

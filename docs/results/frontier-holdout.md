@@ -31,3 +31,7 @@ All three hold, so **the default `frontier_order` is now `best_first`**. `scent`
 - Breadth-shaped worlds were not harmed and gained slightly: 9 worlds of 196 lost under `scent` gained, and one lost.
 - Rule 3 was at risk. On the 60-world tuning check, wide worlds showed one loss and a mean of −0.045. The holdout came out non-negative, but with 5 wins in 101 wide worlds it is a small margin, not a robust advantage.
 - Each per-shape sign test is reported, not gated. Only rules 1–3 were decided in advance.
+
+## Later note (2026-12-05)
+
+This holdout ran on the gym's first anchor scheme: every scent link carried the exact topic word, and every other link carried a random one. RFC-0008 now writes realistic anchors (SMEV-019), and these numbers do not carry over to it. The data above is unchanged.

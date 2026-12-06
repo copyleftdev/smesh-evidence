@@ -40,6 +40,9 @@ class GymControls(unittest.TestCase):
     def test_decoy_accepted_killed(self):
         self.assert_killed("decoy_accepted", "decoy_accepted")
 
+    def test_anchor_echo_killed(self):
+        self.assert_killed("anchor_echo", "anchor_style_wrong")
+
     def test_decoy_lines_never_match_exactly(self):
         for index in range(SMALL):
             world = build(gym_check.NONCES[0], index)

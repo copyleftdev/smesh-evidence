@@ -24,6 +24,8 @@ If a number has no source, the gate is made binary, the parameter is swept, or t
 | Router timeout, 200 ms | RFC-0005, `router.timeout_ms` | [C] | Wall-clock wait per consultation in the witness; an operator setting for live providers |
 | Router witness, 12 gym worlds | `tools/router_check.py` | [B] | A wall-clock budget; the witness also requires every failure class to occur at least once |
 | Minimum scent token length, 3 characters | `engine/src/router.rs` | [C] | Drops most function words; baseline feature, not a gate |
+| Gym anchor styles, uniform: scent 1/4 each over exact, compound, paraphrase, generic; plain 1/3 each over lure, unrelated, generic | RFC-0008 "Anchors", `tools/gym/anchors.py` | [C] | No claim about real-web proportions; the gate is that every style occurs in every shape |
+| Gym anchor phrase lists (6 compound templates, 6 paraphrases and 3 lures per topic, 16 unrelated, 12 generic) | `tools/gym/anchors.py` | [C] | Hand-written; their word contract is checked on every corpus world (SMEV-019) |
 | Artifact retention, 30 days | PRD | [C] | Operator setting |
 | 300 gym worlds per nonce, two nonces | RFC-0008 gate | [B] [T] | Zero failures in 300 worlds bounds the per-world failure rate below 1% at 95% confidence: agent-calc evaluates (99/100)^300 exactly as 0.04904 < 0.05 |
 | Gym shapes: wide 6–12 by depth 1–2, deep 1–2 by 5–8, mixed 2–4 by 3–4; 400 pages per origin | RFC-0008 generator | [C] | Generator knobs; they set coverage, not pass marks |

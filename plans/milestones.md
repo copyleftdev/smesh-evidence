@@ -68,14 +68,17 @@ Slice 2 runs the preregistered held-out comparison ([docs/decisions/routing-comp
 - **Recall at half budget:** 36.0%, 65.0% and 40.0% respectively.
 - **Shape:** the baseline's gain is confined to wide and mixed worlds; deep worlds stay at about 9% for every arm ([docs/results/m1-routing-holdout.md](../docs/results/m1-routing-holdout.md)).
 
-M1's exit list is met with a fake provider: deterministic admission, fallback on every failure class, and the held-out comparison. The deep-world gap is closed by the best-first frontier (slices 3–4). One item is open: a real provider adapter under its own preregistration and a fresh holdout nonce.
+M1's exit list is met with a fake provider: deterministic admission, fallback on every failure class, and the held-out comparison. The deep-world gap is closed by the best-first frontier (slices 3–4). - **Slice 5:** Jev runs as a real provider through its TypeScript SDK on OpenRouter (`providers/jev`). A tuning probe showed it had nothing to add on single-word anchors.
+- **Slice 6 (SMEV-019):** realistic gym anchors, including paraphrases, generic links and lures (RFC-0008 "Anchors"). Exhaustive results are unchanged. Mean recall over 1/4, 1/2 and 3/4 budgets on the tuning corpus is now best_first 60.9%, scent 55.1% and discovery 38.6%. Both holdouts above ran on the earlier anchors.
+
+One item is open: a preregistered Jev comparison on the realistic gym, using holdout nonce 3.
 
 ## Exits
 
 | Milestone | Build | Exit evidence | Requirements |
 |---|---|---|---|
 | M0 | Single-process Rust runner, scripted fixture adapters, deterministic frontier, immutable artifacts and journal, verifier, sealed report, CLI | One task succeeds end to end; partial and blocked are distinct; offline replay matches; no network or credentials; the engine replaces the reference crawl on the canary gym corpus and meets SMEV-017 | SMEV-001, SMEV-002, SMEV-003, SMEV-004, SMEV-005, SMEV-006, SMEV-007, SMEV-008, SMEV-009, SMEV-013, SMEV-014, SMEV-015, SMEV-016, SMEV-017 |
-| M1 | Router port, deterministic shortlist, fake Jev adapter with fallback, journaled observations | Every candidate is admitted deterministically; unknown candidate, quota, stale slate and timeout all fall back; held-out routing comparison on identical inputs | SMEV-010, SMEV-018 |
+| M1 | Router port, deterministic shortlist, fake Jev adapter with fallback, journaled observations | Every candidate is admitted deterministically; unknown candidate, quota, stale slate and timeout all fall back; held-out routing comparison on identical inputs | SMEV-010, SMEV-018, SMEV-019 |
 | M2 | One mesh, explicitly dispatched live and archive roles, local A2A/QUIC adapters | Signed, replay-protected admission; stale worker fenced; both required branches recorded even if one misses diffusion; no root cap exceeded | SMEV-011, SMEV-012 |
 | M3 | Second mesh with an independent failure boundary, leased tickets, controlled reconnect | Crash and partition suite on the same root budget; honest failure when a required branch is lost; beats the one-mesh gate before becoming default | SMEV-005, SMEV-006, SMEV-012 (cross-mesh) |
 | M4 | KILO read-only fixture consumer, worker deployment docs, optional MCP | Schema compatibility; corrections replay; no live downstream actions; one operator walkthrough with block diagnostics and rollback | SMEV-013 (consumer) |

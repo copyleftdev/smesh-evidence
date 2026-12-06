@@ -124,5 +124,12 @@
   "requirement": "A best-first frontier keeps every page's breadth-first depth: at exhaustive budget it fetches exactly the pages a breadth-first crawl fetches, each once, with the same skip reasons and cost.",
   "mutation": "no_depth_repair",
   "gate": "S3"
+ },
+ {
+  "id": "SMEV-019",
+  "rfc": "RFC-0008",
+  "requirement": "Gym link text follows its declared style and that style's word contract with the facet topics, every style occurs in every world shape, and anchor text never changes a canary's verdict or the exhaustive attempt cost.",
+  "mutation": "anchor_echo",
+  "gate": "S3"
  }
 ]
