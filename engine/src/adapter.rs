@@ -26,6 +26,10 @@ pub struct Response {
     pub retry_after: u32,
     /// Declared body length; -1 when the transport declared none.
     pub declared: i64,
+    /// Archive capture time the source asserts (HTTP `Memento-Datetime`, RFC 7089), as
+    /// RFC 3339 UTC. Empty when the source asserts none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub captured_at: String,
 }
 
 pub trait Fetcher {

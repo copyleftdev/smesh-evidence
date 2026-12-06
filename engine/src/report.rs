@@ -1,10 +1,12 @@
 //! Sealed run report (schemas/v1/run-report.json) and evidence records.
 
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 use crate::adapter::Fetcher;
 use crate::clock;
-use crate::engine::{EXTRACTOR, Engine};
+use crate::engine::{EXTRACTOR, Engine, Evidence};
 use crate::error::{Result, sub};
 use crate::request::Budget;
 
@@ -67,28 +69,30 @@ fn facet_states<F: Fetcher>(engine: &Engine<'_, F>) -> (Vec<Value>, [usize; 3]) 
         .facets
         .iter()
         .map(|facet| {
-            let ids: Vec<&str> = engine
+            let found: Vec<&Evidence> = engine
                 .evidence
                 .iter()
                 .filter(|e| e.facet_id == facet.facet_id)
-                .map(|e| e.evidence_id.as_str())
                 .collect();
-            if !ids.is_empty() {
+            if !found.is_empty() {
                 counts[0] = counts[0].saturating_add(1);
+                let ids: Vec<&str> = found.iter().map(|e| e.evidence_id.as_str()).collect();
                 return json!({ "facet_id": facet.facet_id, "state": "accepted",
-                               "evidence_ids": ids, "reason_codes": [] });
+                               "evidence_ids": ids, "reason_codes": [],
+                               "supporting_sources": supporting_sources(&found) });
             }
             let blocked = blocked_reasons(engine, &facet.facet_id);
             counts[1] = counts[1].saturating_add(usize::from(facet.required));
             if !blocked.is_empty() {
                 counts[2] = counts[2].saturating_add(usize::from(facet.required));
                 return json!({ "facet_id": facet.facet_id, "state": "blocked",
-                               "evidence_ids": [], "reason_codes": blocked });
+                               "evidence_ids": [], "reason_codes": blocked,
+                               "supporting_sources": 0 });
             }
             let mut reasons = vec!["not_found_in_checked_sources"];
             reasons.extend(engine.halted);
             json!({ "facet_id": facet.facet_id, "state": "unresolved", "evidence_ids": [],
-                    "reason_codes": reasons })
+                    "reason_codes": reasons, "supporting_sources": 0 })
         })
         .collect();
     (facets, counts)
@@ -170,6 +174,61 @@ pub fn seal<F: Fetcher>(engine: &mut Engine<'_, F>) -> Result<Sealed> {
     })
 }
 
+/// Source family: identical artifact bytes are one source however they were reached.
+fn source_id(e: &Evidence) -> String {
+    format!("src-{}", e.digest.get(7..23).unwrap_or_default())
+}
+
+/// Capture interval and aliases, only when known. An effective date is never derived.
+fn with_chronology(mut record: Value, e: &Evidence) -> Value {
+    if let Some(map) = record.as_object_mut() {
+        if let Some((first, last)) = e.captured {
+            let _ = map.insert("captured_at".to_owned(), json!(clock::format(first)));
+            let _ = map.insert("captured_until".to_owned(), json!(clock::format(last)));
+        }
+        if !e.also_seen.is_empty() {
+            let _ = map.insert("also_seen_at".to_owned(), json!(e.also_seen));
+        }
+        if let Some(stated) = stated_effective_at(e) {
+            let _ = map.insert("stated_effective_at".to_owned(), json!(stated));
+        }
+    }
+    record
+}
+
+/// M0 extracts no stated effective date, so there is none to report.
+#[cfg(not(feature = "mutant-invented-effective-date"))]
+fn stated_effective_at(_e: &Evidence) -> Option<String> {
+    None
+}
+
+/// Planted defect: the first observation of live text is reported as its effective date
+/// (RFC-0004 SMEV-008).
+#[cfg(feature = "mutant-invented-effective-date")]
+fn stated_effective_at(e: &Evidence) -> Option<String> {
+    e.captured.is_none().then(|| clock::format(e.observed_at))
+}
+
+/// Supporting sources for one facet: distinct source families.
+#[cfg(not(feature = "mutant-alias-double-count"))]
+fn supporting_sources(evidence: &[&Evidence]) -> usize {
+    evidence
+        .iter()
+        .map(|e| source_id(e))
+        .collect::<BTreeSet<_>>()
+        .len()
+}
+
+/// Planted defect: sources counted by URL string (RFC-0004 SMEV-009).
+#[cfg(feature = "mutant-alias-double-count")]
+fn supporting_sources(evidence: &[&Evidence]) -> usize {
+    evidence
+        .iter()
+        .flat_map(|e| std::iter::once(&e.source_url).chain(e.also_seen.iter()))
+        .collect::<BTreeSet<_>>()
+        .len()
+}
+
 fn evidence_records<F: Fetcher>(engine: &Engine<'_, F>) -> Vec<(String, String)> {
     engine
         .evidence
@@ -180,7 +239,7 @@ fn evidence_records<F: Fetcher>(engine: &Engine<'_, F>) -> Vec<(String, String)>
                 "run_id": engine.run.run_id,
                 "evidence_id": e.evidence_id,
                 "facet_id": e.facet_id,
-                "source_id": format!("src-{}", e.digest.get(7..23).unwrap_or_default()),
+                "source_id": source_id(e),
                 "source_url": e.source_url,
                 "observed_at": clock::format(e.observed_at),
                 "artifact_digest": e.digest,
@@ -191,7 +250,10 @@ fn evidence_records<F: Fetcher>(engine: &Engine<'_, F>) -> Vec<(String, String)>
                 "excerpt": e.excerpt,
                 "relation": "supports",
             });
-            (e.evidence_id.clone(), record.to_string())
+            (
+                e.evidence_id.clone(),
+                with_chronology(record, e).to_string(),
+            )
         })
         .collect()
 }

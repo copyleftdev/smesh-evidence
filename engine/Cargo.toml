@@ -30,6 +30,8 @@ mutant-clock-reread = []
 mutant-credential-required = []
 mutant-double-spend = []
 mutant-timeout-refund = []
+mutant-invented-effective-date = []
+mutant-alias-double-count = []
 
 [lints.rust]
 unsafe_code = "forbid"

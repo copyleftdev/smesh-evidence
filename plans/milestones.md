@@ -11,7 +11,7 @@ Every milestone exit needs its own evidence. A green `make check` covers only th
 - **S5** checks concurrent authority: races, crash points and interleavings, explored exhaustively for small bounds.
 - **S6** plants defects: every designated mutation must be killed with its named diagnostic.
 
-`make check` runs S1 and S2 today, and runs the canary gym corpus (RFC-0008), which qualifies SMEV-014 to SMEV-017 against the reference crawl. It also recomputes the M0 fixtures (the fixture half of SMEV-007) and runs failing controls for each check. Every other requirement is specified but not yet qualified. Each one gets a qualification issue, and is qualified by adding its witness, clean control and mutation to `make check`.
+`make check` runs S1 and S2 today, and runs the canary gym corpus (RFC-0008), which qualifies SMEV-014 to SMEV-017 against the reference crawl. It also recomputes the M0 fixtures (the fixture half of SMEV-007), runs the engine against the gym and the City of Tern scenarios, explores the ledger (S5), and runs failing controls for each check. The M0 progress section below lists what is qualified; anything not listed there is specified but not yet qualified. Each one gets a qualification issue, and is qualified by adding its witness, clean control and mutation to `make check`.
 
 ## M0 progress
 
@@ -41,9 +41,7 @@ Slice 3 qualifies SMEV-001 (replay reads no clock and makes no fetch; `clock_rer
 
 Slice 4 qualifies SMEV-005 and SMEV-006 (gate S5). The ledger now tracks each ticket's status: an idempotent `settle`, and an `abandon` that refunds only tickets never marked dispatched. `budget-explore` checks every schedule of two workers, with a crash and a duplicate receipt, against the real ledger. The engine seals a dead adapter's run as `failed`, keeping the attempt reserved. Engine runs still keep their journal in memory until the run is sealed; resuming after an engine crash belongs to a later milestone.
 
-Still open for M0:
-
-- the SMEV-008 and SMEV-009 chronology and alias witnesses.
+Slice 5 qualifies SMEV-008 and SMEV-009. Adapters can assert an archive capture time, identical observations collapse into one record with a capture interval and alias URLs, the engine fetches once per normalized URL and records redirect aliases, and facets report `supporting_sources` by source family. Still open for M0: the fixture witnesses for SMEV-003 (an off-allowlist redirect and link), SMEV-004 (instruction-like page text) and SMEV-007 (the multibyte reference-verifier case). Their mutants are already killed against the gym or by unit tests.
 
 ## Exits
 

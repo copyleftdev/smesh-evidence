@@ -15,9 +15,12 @@ MAX_REQUEST_BYTES = 4096
 
 def respond(entry, base):
     body = (base / entry["body_file"]).read_bytes() if "body_file" in entry else b""
-    return {"status": entry["status"], "body_hex": body.hex(),
-            "location": entry.get("location", ""), "retry_after": entry.get("retry_after", 0),
-            "declared": entry.get("declared", -1)}
+    out = {"status": entry["status"], "body_hex": body.hex(),
+           "location": entry.get("location", ""), "retry_after": entry.get("retry_after", 0),
+           "declared": entry.get("declared", -1)}
+    if "captured_at" in entry:  # the archive's Memento-Datetime
+        out["captured_at"] = entry["captured_at"]
+    return out
 
 
 def main():
