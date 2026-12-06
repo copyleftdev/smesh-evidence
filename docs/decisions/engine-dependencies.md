@@ -32,3 +32,17 @@ Deliberately not added:
 ## Mutation features
 
 `mutant-substring-quote` and `mutant-redirect-scope-escape` are failing controls for SMEV-007 and SMEV-003. They compile only into `engine/target-mutant`, through `tools/engine_gym.py --mutant`, and are never part of a release build.
+
+## M2 additions: signed envelopes
+
+Status: accepted 2026-12-06 with the SMEV-011 issue.
+
+| Crate | Why | Rejected alternative |
+|---|---|---|
+| `ed25519-dalek` 3.0.0 (default features: `fast`, `zeroize`) | RFC-0006 fixes raw Ed25519. Verification uses `verify_strict`, which rejects small-order keys and non-canonical signatures | `ring`: no strict verification API, and a C/assembly build |
+| `base64` 0.23.1 (`std` only) | Unpadded base64url for signatures and pinned public keys | A hand-written codec: more code to verify for no gain |
+
+Deliberately not added: an RFC 8785 crate. Every envelope value is an ASCII string limited by the schema's patterns, or an integer of at most 1,000,000. For that subset RFC 8785 is exactly compact JSON with keys sorted in byte order, which `serde_json` already writes. `envelope::check_shape` refuses anything outside the subset before signing bytes are computed. `tools/envelope_check.py` recomputes the bytes independently in Python and requires byte-identical signatures.
+
+`cryptography` 50.0.1 is a Python check dependency only, used as the independent Ed25519 implementation for gate S4.
+

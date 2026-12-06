@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use smesh_evidence::adapter::ExecFetcher;
+use smesh_evidence::envelope_cli;
 use smesh_evidence::error::{Error, Result, fail};
 use smesh_evidence::policy::Policy;
 use smesh_evidence::request::RunRequest;
@@ -15,7 +16,8 @@ use smesh_evidence::router::{ExecProvider, RouteProvider};
 use smesh_evidence::state::{execute, persist, read_bounded, replay};
 
 const USAGE: &str = "usage: smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR \
-                     [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...] | replay --state-dir DIR";
+                     [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...] | replay --state-dir DIR | \
+                     envelope sign|verify ...";
 
 fn flag(args: &[String], name: &str) -> Result<String> {
     let at = args
@@ -97,6 +99,7 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("run") => run(args.get(1..).unwrap_or_default()),
         Some("replay") => flag(&args, "--state-dir").and_then(|d| replay(&PathBuf::from(d))),
+        Some("envelope") => envelope_cli::command(args.get(1..).unwrap_or_default()),
         _ => fail("usage", USAGE),
     };
     match result {

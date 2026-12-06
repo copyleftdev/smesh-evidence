@@ -7,6 +7,8 @@
 pub mod adapter;
 pub mod clock;
 pub mod engine;
+pub mod envelope;
+pub mod envelope_cli;
 pub mod error;
 pub mod explore;
 pub mod journal;
