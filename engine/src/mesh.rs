@@ -17,6 +17,8 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tokio::sync::mpsc::UnboundedSender;
+
 use ed25519_dalek::SigningKey;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -72,6 +74,11 @@ pub struct MeshConfig {
     pub artifact_store: PathBuf,
     /// Command line per role ID.
     pub workers: BTreeMap<String, Vec<String>>,
+    /// Present: links run over QUIC (RFC-0006) and the coordinator's per-run certificate
+    /// is written here. Each worker command then dials back, normally through
+    /// `smesh-evidence quic-bridge -- WORKER...`. Absent: stdin/stdout pipes.
+    #[serde(default)]
+    pub quic_dir: Option<PathBuf>,
 }
 
 /// Parse 64 hex characters into an Ed25519 signing key.
@@ -89,7 +96,27 @@ pub fn signing_key(hex: &str) -> Result<SigningKey> {
 }
 
 /// One line from worker generation `n` of a role, or `None` when its output closed.
-type Tagged = (usize, Option<String>);
+use crate::quic::{QuicServer, Tagged};
+
+/// Where the coordinator writes one generation's lines.
+enum Outbound {
+    Pipe(ChildStdin),
+    Quic(UnboundedSender<String>),
+}
+
+impl Outbound {
+    /// Best effort: a dead worker shows up on the next receive as a closed link.
+    fn write(&mut self, line: &str) {
+        match self {
+            Self::Pipe(stdin) => {
+                let _ = writeln!(stdin, "{line}").and_then(|()| stdin.flush());
+            }
+            Self::Quic(sender) => {
+                let _ = sender.send(line.to_owned());
+            }
+        }
+    }
+}
 
 /// Most worker generations per role: the first assignment plus every reassignment.
 pub const MAX_GENERATIONS: usize = 64;
@@ -97,7 +124,7 @@ pub const MAX_GENERATIONS: usize = 64;
 /// Every worker generation of one role feeds one channel, so a superseded worker's late
 /// message still reaches the coordinator and is judged (and fenced) like any other.
 struct RoleLinks {
-    children: Vec<(Child, ChildStdin)>,
+    children: Vec<(Child, Outbound)>,
     send: Sender<Tagged>,
     lines: Receiver<Tagged>,
 }
@@ -112,7 +139,32 @@ impl RoleLinks {
         }
     }
 
-    /// Start one more generation and make it current.
+    /// Start one more generation over QUIC and make it current: bind its endpoint, then
+    /// start the command with where to dial, which certificate to pin and its token.
+    fn spawn_quic(&mut self, command: &[String], server: &QuicServer, token: String) -> Result<()> {
+        if self.children.len() >= MAX_GENERATIONS {
+            return fail("worker_spawn_failed", "generation limit reached");
+        }
+        let (program, args) = command
+            .split_first()
+            .ok_or_else(|| Error::new("mesh_config_invalid", "empty worker command"))?;
+        let generation = self.children.len();
+        let (addr, outbound) = server.generation(token.clone(), generation, self.send.clone())?;
+        let child = Command::new(program)
+            .args(args)
+            .env("SMESH_QUIC_CONNECT", addr.to_string())
+            .env("SMESH_QUIC_CERT", server.cert_path())
+            .env("SMESH_QUIC_TOKEN", token)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .or_else(|e| fail("worker_spawn_failed", e.to_string()))?;
+        self.children.push((child, Outbound::Quic(outbound)));
+        Ok(())
+    }
+
+    /// Start one more generation over pipes and make it current.
     fn spawn(&mut self, command: &[String]) -> Result<()> {
         if self.children.len() >= MAX_GENERATIONS {
             return fail("worker_spawn_failed", "generation limit reached");
@@ -151,7 +203,7 @@ impl RoleLinks {
                 }
             }
         });
-        self.children.push((child, stdin));
+        self.children.push((child, Outbound::Pipe(stdin)));
         Ok(())
     }
 
@@ -178,6 +230,7 @@ pub struct ExecMesh {
     key: SigningKey,
     registry: Registry,
     links: BTreeMap<String, RoleLinks>,
+    quic: Option<QuicServer>,
 }
 
 impl std::fmt::Debug for ExecMesh {
@@ -196,11 +249,17 @@ impl ExecMesh {
             .map_err(|_| Error::new("key_invalid", "seed file is not UTF-8"))?;
         let key = signing_key(&seed)?;
         let registry = Registry::from_json(&read_bounded(&config.registry)?)?;
+        let quic = config
+            .quic_dir
+            .as_deref()
+            .map(QuicServer::new)
+            .transpose()?;
         Ok(Self {
             config,
             key,
             registry,
             links: BTreeMap::new(),
+            quic,
         })
     }
 }
@@ -218,10 +277,17 @@ impl Mesh for ExecMesh {
             .workers
             .get(role_id)
             .ok_or_else(|| Error::new("mesh_config_invalid", format!("no worker {role_id}")))?;
-        self.links
+        let links = self
+            .links
             .entry(role_id.to_owned())
-            .or_insert_with(RoleLinks::new)
-            .spawn(command)
+            .or_insert_with(RoleLinks::new);
+        match &self.quic {
+            Some(server) => {
+                let token = crate::quic::token(&self.key, role_id, links.children.len());
+                links.spawn_quic(command, server, token)
+            }
+            None => links.spawn(command),
+        }
     }
 
     /// Sign and send to the role's current generation.
@@ -234,13 +300,12 @@ impl Mesh for ExecMesh {
         };
         let line = serde_json::to_string(&wire)
             .map_err(|e| Error::new("envelope_invalid", e.to_string()))?;
-        if let Some((_, stdin)) = self
+        if let Some((_, outbound)) = self
             .links
             .get_mut(role_id)
             .and_then(|l| l.children.last_mut())
         {
-            // A dead worker shows up on the next receive as a closed link.
-            let _ = writeln!(stdin, "{line}").and_then(|()| stdin.flush());
+            outbound.write(&line);
         }
         Ok(line)
     }

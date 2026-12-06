@@ -46,3 +46,16 @@ Deliberately not added: an RFC 8785 crate. Every envelope value is an ASCII stri
 
 `cryptography` 50.0.1 is a Python check dependency only, used as the independent Ed25519 implementation for gate S4.
 
+## M2 additions: QUIC transport
+
+Status: accepted 2026-12-06 with the SMEV-021 issue (#48).
+
+| Crate | Why | Rejected alternative |
+|---|---|---|
+| `quinn` 0.11.12 (`runtime-tokio`, `rustls-aws-lc-rs`) | RFC-0006 names QUIC for peer coordination; quinn is the maintained pure-Rust QUIC stack built on rustls | `quiche`: C build and its own event loop; `s2n-quic`: larger surface for one stream per worker |
+| `rustls` 0.23.48 (`aws_lc_rs`, `std`) | TLS 1.3 for QUIC, with a custom verifier that pins one exact certificate | `ring` as the provider: deprecated in 0.23.48 because it has no post-quantum key exchange |
+| `rcgen` 0.14.10 (`aws_lc_rs`, `crypto`) | A fresh self-signed certificate per run, so no key material is ever stored or committed | A committed test certificate: key material in a public repo |
+| `tokio` 1.54.1 (`rt`, `net`, `io-util`, `time`, `process`, `sync`) | quinn's runtime. Only `quic.rs` touches it: the coordinator runs one current-thread runtime per worker generation behind std channels, and the bridge runs one. The rest of the engine stays synchronous | async-std: quinn's supported runtime is tokio |
+
+These four bring 93 crates into `Cargo.lock` (40 to 133 packages), including `aws-lc-sys`, which builds C with `cmake`. `ring` remains in the lockfile as a transitive dependency of other crates but is not the TLS provider. `make check` builds everything offline from the local registry cache. Every crate is pinned exactly, and the lockfile is enforced with `--locked`.
+

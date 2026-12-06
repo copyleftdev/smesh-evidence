@@ -138,5 +138,12 @@
   "requirement": "A result from a worker whose assignment was reassigned is rejected as stale under the new fencing epoch and contributes no evidence, while the reassigned worker's result settles the task.",
   "mutation": "fence_not_bumped",
   "gate": "S3"
+ },
+ {
+  "id": "SMEV-021",
+  "rfc": "RFC-0006",
+  "requirement": "Over the QUIC transport the mesh witness reaches the same verdicts as over pipes, and a worker host that cannot pin the coordinator's exact certificate never joins the mesh.",
+  "mutation": "quic_pin_ignored",
+  "gate": "S3"
  }
 ]

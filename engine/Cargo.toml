@@ -22,6 +22,10 @@ ed25519-dalek = "3.0.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
+rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_rs", "std"] }
+rcgen = { version = "=0.14.10", default-features = false, features = ["aws_lc_rs", "crypto"] }
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "net", "io-util", "time", "process", "sync"] }
 
 [features]
 # Planted defects for failing controls. Never enabled in a release build.
@@ -40,6 +44,7 @@ mutant-no-depth-repair = []
 mutant-missing-audience-check = []
 mutant-unreached-branch-complete = []
 mutant-fence-not-bumped = []
+mutant-quic-pin-ignored = []
 
 [lints.rust]
 unsafe_code = "forbid"
