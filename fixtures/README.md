@@ -22,6 +22,7 @@ Both profiles use the `line_prefix` rule `A permit is required for gatherings ov
 | archive-blocked | `partial`: `earlier` is blocked with `fetch_failed`, never "not found" |
 | archive-unrelated | `partial`: `earlier` is unresolved with `not_found_in_checked_sources`, never "blocked" |
 | both-refused | `blocked`: both facets blocked; not inconclusive |
+| adapter-dies | `failed`: the adapter dies holding the current-page request; delivery is unknown, so that attempt stays `reserved` (3 committed, 1 reserved) and replay reproduces the failure |
 | duplicate-discovery | `satisfied`: the archive links to the current page, which is also a seed; one fetch, one acceptance |
 
 `expected/` holds the engine's happy-path report and evidence. `tools/m0_fixture.py` requires byte equality with them, and `make check` independently recomputes their digests, byte ranges and budget arithmetic from the fixture bodies. Regenerate them with `--write-golden` only together with a reviewed engine change.

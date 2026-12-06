@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::adapter::{Fetcher, Response};
 use crate::clock;
-use crate::error::{Error, Result, add, fail};
+use crate::error::{Error, Result, fail};
 use crate::journal::Journal;
 use crate::ledger::Ledger;
 use crate::policy::{Policy, Target};
@@ -18,6 +18,8 @@ use crate::url;
 pub const MAX_STEPS: u64 = 5_000_000;
 pub const EXTRACTOR: &str = "markdown-links-v1";
 const RETRYABLE: [u16; 3] = [429, 500, 503];
+/// Adapter errors after which delivery of the request is unknown.
+pub const ADAPTER_FAULTS: [&str; 2] = ["adapter_io", "adapter_protocol"];
 
 /// One verified excerpt bound to an artifact and byte range.
 #[derive(Debug, Clone)]
@@ -45,7 +47,6 @@ pub struct Engine<'a, F: Fetcher> {
     pub skips: BTreeMap<String, String>,
     pub evidence: Vec<Evidence>,
     pub targets: Vec<Target>,
-    operations: u64,
     pub halted: Option<&'static str>,
 }
 
@@ -72,7 +73,6 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             skips: BTreeMap::new(),
             evidence: Vec::new(),
             targets,
-            operations: 0,
             halted: None,
         })
     }
@@ -93,7 +93,12 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             };
             match self.step(&target, depth, &mut visited) {
                 Ok(links) => queue.extend(links.into_iter().map(|l| (l, depth.saturating_add(1)))),
-                Err(e) if matches!(e.code, "budget_exhausted" | "deadline_reached") => {
+                Err(e)
+                    if matches!(
+                        e.code,
+                        "budget_exhausted" | "deadline_reached" | "adapter_failed"
+                    ) =>
+                {
                     self.halted = Some(e.code);
                     return Ok(());
                 }
@@ -239,18 +244,30 @@ impl<'a, F: Fetcher> Engine<'a, F> {
             .size_cap_bytes
             .min(self.ledger.available().body_bytes);
         let ticket = self.ledger.reserve(reserve)?;
-        self.operations = add(self.operations, 1)?;
-        let op = format!("op-{}", self.operations);
+        let op = format!("op-{}", ticket.op);
+        self.ledger.mark_dispatched(ticket.op)?;
         let dispatched = json!({ "url": target, "attempt": attempt, "reserve_bytes": reserve });
         let _ = self
             .journal
             .append("operation_dispatched", self.now, Some(&op), &dispatched)?;
-        let response = self.fetcher.fetch(target, attempt)?;
+        let response = match self.fetcher.fetch(target, attempt) {
+            Ok(response) => response,
+            Err(e) if ADAPTER_FAULTS.contains(&e.code) => {
+                // Delivery unknown: the ticket stays reserved (RFC-0003 SMEV-006).
+                self.ledger.abandon(ticket.op)?;
+                let uncertain = json!({ "url": target, "attempt": attempt, "error": e.code });
+                let _ =
+                    self.journal
+                        .append("operation_uncertain", self.now, Some(&op), &uncertain)?;
+                return fail("adapter_failed", e.detail);
+            }
+            Err(e) => return Err(e),
+        };
         let body_len = u64::try_from(response.body.len()).unwrap_or(u64::MAX);
         let declared = u64::try_from(response.declared).ok();
         let refused = declared.is_some_and(|d| d > self.policy.size_cap_bytes);
         let read = if refused { 0 } else { body_len.min(reserve) };
-        self.ledger.settle(ticket, read)?;
+        self.ledger.settle(ticket.op, read)?;
         let digest = self.journal.store(&response.body);
         let settled = json!({
             "url": target, "attempt": attempt, "status": response.status,

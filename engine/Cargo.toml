@@ -11,6 +11,10 @@ publish = false
 name = "smesh-evidence"
 path = "src/main.rs"
 
+[[bin]]
+name = "budget-explore"
+path = "src/bin/budget_explore.rs"
+
 [dependencies]
 # Justified in docs/decisions/engine-dependencies.md.
 serde = { version = "1", features = ["derive"] }
@@ -24,6 +28,8 @@ mutant-redirect-scope-escape = []
 mutant-blocked-as-absent = []
 mutant-clock-reread = []
 mutant-credential-required = []
+mutant-double-spend = []
+mutant-timeout-refund = []
 
 [lints.rust]
 unsafe_code = "forbid"

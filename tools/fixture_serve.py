@@ -3,7 +3,7 @@
     python3 tools/fixture_serve.py --script fixtures/m0/scenarios/happy.json [--log FILE]
 
 The script maps each URL to a list of responses indexed by attempt; the last one repeats.
-Unscripted URLs answer 404. Bodies come from files beside the scenario directory.
+Unscripted URLs answer 404. A step `{"die": true}` exits without answering, after logging. Bodies come from files beside the scenario directory.
 """
 import argparse
 import json
@@ -37,7 +37,10 @@ def main():
             log.write(json.dumps([url, attempt]) + "\n")
             log.flush()  # the engine may kill this process at any time
         steps = script.get(url, [{"status": 404}])
-        sys.stdout.write(json.dumps(respond(steps[min(attempt, len(steps) - 1)], base)) + "\n")
+        step = steps[min(attempt, len(steps) - 1)]
+        if step.get("die"):
+            return  # the adapter dies with the request delivered and unanswered
+        sys.stdout.write(json.dumps(respond(step, base)) + "\n")
         sys.stdout.flush()
 
 

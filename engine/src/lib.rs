@@ -8,6 +8,7 @@ pub mod adapter;
 pub mod clock;
 pub mod engine;
 pub mod error;
+pub mod explore;
 pub mod journal;
 pub mod ledger;
 pub mod policy;

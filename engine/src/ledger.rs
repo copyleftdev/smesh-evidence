@@ -1,14 +1,43 @@
 //! Root budget ledger (RFC-0003). Per dimension: cap = available + committed + reserved.
 
+use std::collections::BTreeMap;
+
 use crate::error::{Result, add, fail, sub};
 use crate::request::Budget;
 
-/// Capacity held for one dispatched operation until it settles.
+/// Capacity held for one operation until it settles or is abandoned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ticket {
+    pub op: u64,
     pub attempts: u64,
     pub bytes: u64,
 }
+
+/// A reservation between its admission and its ticket. In the default build admission
+/// already took the capacity; the two halves exist so the S5 explorer can interleave them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pending {
+    bytes: u64,
+    taken: bool,
+}
+
+/// Where one ticket stands (RFC-0003).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+    /// Reserved; the request has not been handed to the network.
+    Open,
+    /// Reserved; the request may have reached the network.
+    Dispatched,
+    /// Committed with the bytes actually read.
+    Settled(u64),
+    /// Abandoned before dispatch: capacity returned.
+    Released,
+    /// Abandoned after dispatch with no receipt: kept reserved, never refunded.
+    Uncertain,
+}
+
+/// Bound on tickets per run (one per HTTP attempt); keeps the status table bounded.
+pub const MAX_TICKETS: u64 = 1_000_000;
 
 #[derive(Debug, Clone)]
 pub struct Ledger {
@@ -16,6 +45,7 @@ pub struct Ledger {
     available: Budget,
     committed: Budget,
     reserved: Budget,
+    tickets: BTreeMap<u64, (Ticket, Status)>,
 }
 
 const ZERO: Budget = Budget {
@@ -32,6 +62,7 @@ impl Ledger {
             available: cap,
             committed: ZERO,
             reserved: ZERO,
+            tickets: BTreeMap::new(),
         }
     }
 
@@ -39,24 +70,99 @@ impl Ledger {
         self.available
     }
 
+    pub fn status(&self, op: u64) -> Option<Status> {
+        self.tickets.get(&op).map(|(_, s)| *s)
+    }
+
     /// Reserve one attempt and up to `bytes`. Every dimension must fit, or nothing changes.
     pub fn reserve(&mut self, bytes: u64) -> Result<Ticket> {
+        let pending = self.reserve_begin(bytes)?;
+        self.reserve_finish(pending)
+    }
+
+    fn fits(&self, bytes: u64) -> Result<()> {
         if self.available.http_attempts < 1 {
             return fail("budget_exhausted", "http_attempts");
         }
         if self.available.body_bytes < bytes {
             return fail("budget_exhausted", "body_bytes");
         }
+        Ok(())
+    }
+
+    #[cfg_attr(feature = "mutant-double-spend", allow(dead_code))]
+    fn take(&mut self, bytes: u64) -> Result<()> {
         self.available.http_attempts = sub(self.available.http_attempts, 1)?;
         self.available.body_bytes = sub(self.available.body_bytes, bytes)?;
         self.reserved.http_attempts = add(self.reserved.http_attempts, 1)?;
         self.reserved.body_bytes = add(self.reserved.body_bytes, bytes)?;
+        Ok(())
+    }
+
+    /// Admission: check every dimension and take the capacity in one step.
+    #[cfg(not(feature = "mutant-double-spend"))]
+    pub fn reserve_begin(&mut self, bytes: u64) -> Result<Pending> {
+        self.fits(bytes)?;
+        self.take(bytes)?;
         self.check()?;
-        Ok(Ticket { attempts: 1, bytes })
+        Ok(Pending { bytes, taken: true })
+    }
+
+    /// Planted defect: admission only checks; the capacity is taken later, unchecked
+    /// (RFC-0003 SMEV-005).
+    #[cfg(feature = "mutant-double-spend")]
+    pub fn reserve_begin(&mut self, bytes: u64) -> Result<Pending> {
+        self.fits(bytes)?;
+        Ok(Pending {
+            bytes,
+            taken: false,
+        })
+    }
+
+    /// Issue the ticket for an admitted reservation.
+    pub fn reserve_finish(&mut self, pending: Pending) -> Result<Ticket> {
+        if !pending.taken {
+            self.available.http_attempts = self.available.http_attempts.saturating_sub(1);
+            self.available.body_bytes = self.available.body_bytes.saturating_sub(pending.bytes);
+            self.reserved.http_attempts = add(self.reserved.http_attempts, 1)?;
+            self.reserved.body_bytes = add(self.reserved.body_bytes, pending.bytes)?;
+        }
+        let op = add(u64::try_from(self.tickets.len()).unwrap_or(u64::MAX), 1)?;
+        if op > MAX_TICKETS {
+            return fail("ledger_full", "MAX_TICKETS");
+        }
+        let ticket = Ticket {
+            op,
+            attempts: 1,
+            bytes: pending.bytes,
+        };
+        let _ = self.tickets.insert(op, (ticket, Status::Open));
+        Ok(ticket)
+    }
+
+    /// Record, before the request is sent, that it may reach the network.
+    pub fn mark_dispatched(&mut self, op: u64) -> Result<()> {
+        match self.tickets.get_mut(&op) {
+            Some((_, status @ Status::Open)) => {
+                *status = Status::Dispatched;
+                Ok(())
+            }
+            _ => fail("ticket_not_open", op.to_string()),
+        }
     }
 
     /// Commit the attempt and the bytes actually read; release only proven-unused bytes.
-    pub fn settle(&mut self, ticket: Ticket, read: u64) -> Result<()> {
+    /// A duplicate receipt for a settled ticket with the same `read` changes nothing.
+    pub fn settle(&mut self, op: u64, read: u64) -> Result<()> {
+        let Some((ticket, status)) = self.tickets.get(&op).copied() else {
+            return fail("ticket_unknown", op.to_string());
+        };
+        match status {
+            Status::Settled(prior) if prior == read => return Ok(()),
+            Status::Settled(_) => return fail("settlement_conflict", op.to_string()),
+            Status::Released => return fail("ticket_released", op.to_string()),
+            Status::Open | Status::Dispatched | Status::Uncertain => {}
+        }
         if read > ticket.bytes {
             return fail("ledger_overread", format!("{read} > {}", ticket.bytes));
         }
@@ -65,7 +171,47 @@ impl Ledger {
         self.committed.http_attempts = add(self.committed.http_attempts, ticket.attempts)?;
         self.committed.body_bytes = add(self.committed.body_bytes, read)?;
         self.available.body_bytes = add(self.available.body_bytes, sub(ticket.bytes, read)?)?;
+        let _ = self.tickets.insert(op, (ticket, Status::Settled(read)));
         self.check()
+    }
+
+    /// The holder is gone. Capacity returns only with proof the request never left: a
+    /// ticket never marked dispatched. Otherwise it stays reserved (RFC-0003 SMEV-006).
+    pub fn abandon(&mut self, op: u64) -> Result<()> {
+        let Some((ticket, status)) = self.tickets.get(&op).copied() else {
+            return fail("ticket_unknown", op.to_string());
+        };
+        let next = match status {
+            Status::Open => {
+                self.release(ticket)?;
+                Status::Released
+            }
+            Status::Dispatched => self.abandon_dispatched(ticket)?,
+            other => other,
+        };
+        let _ = self.tickets.insert(op, (ticket, next));
+        self.check()
+    }
+
+    fn release(&mut self, ticket: Ticket) -> Result<()> {
+        self.reserved.http_attempts = sub(self.reserved.http_attempts, ticket.attempts)?;
+        self.reserved.body_bytes = sub(self.reserved.body_bytes, ticket.bytes)?;
+        self.available.http_attempts = add(self.available.http_attempts, ticket.attempts)?;
+        self.available.body_bytes = add(self.available.body_bytes, ticket.bytes)?;
+        Ok(())
+    }
+
+    #[cfg(not(feature = "mutant-timeout-refund"))]
+    #[allow(clippy::unnecessary_wraps, clippy::unused_self)]
+    fn abandon_dispatched(&mut self, _ticket: Ticket) -> Result<Status> {
+        Ok(Status::Uncertain)
+    }
+
+    /// Planted defect: silence after dispatch is taken as non-delivery (RFC-0003 SMEV-006).
+    #[cfg(feature = "mutant-timeout-refund")]
+    fn abandon_dispatched(&mut self, ticket: Ticket) -> Result<Status> {
+        self.release(ticket)?;
+        Ok(Status::Released)
     }
 
     /// Conservation in every dimension, checked after every mutation.
@@ -138,7 +284,7 @@ mod tests {
         let mut ledger = Ledger::new(cap(1, 10));
         let ticket = ledger.reserve(10).unwrap();
         assert_eq!(ledger.reserve(0).unwrap_err().code, "budget_exhausted");
-        ledger.settle(ticket, 4).unwrap();
+        ledger.settle(ticket.op, 4).unwrap();
         assert_eq!(ledger.committed().body_bytes, 4);
         assert_eq!(ledger.available().body_bytes, 6);
         assert_eq!(ledger.reserve(0).unwrap_err().code, "budget_exhausted");
@@ -157,8 +303,40 @@ mod tests {
         let mut ledger = Ledger::new(cap(1, 10));
         let ticket = ledger.reserve(2).unwrap();
         assert_eq!(
-            ledger.settle(ticket, 3).unwrap_err().code,
+            ledger.settle(ticket.op, 3).unwrap_err().code,
             "ledger_overread"
         );
+    }
+
+    #[test]
+    fn duplicate_receipt_changes_nothing() {
+        let mut ledger = Ledger::new(cap(1, 10));
+        let ticket = ledger.reserve(10).unwrap();
+        ledger.mark_dispatched(ticket.op).unwrap();
+        ledger.settle(ticket.op, 4).unwrap();
+        let before = (ledger.committed(), ledger.available());
+        ledger.settle(ticket.op, 4).unwrap();
+        assert_eq!((ledger.committed(), ledger.available()), before);
+        assert_eq!(
+            ledger.settle(ticket.op, 5).unwrap_err().code,
+            "settlement_conflict"
+        );
+    }
+
+    #[test]
+    fn abandon_refunds_only_undispatched() {
+        let mut ledger = Ledger::new(cap(2, 10));
+        let quiet = ledger.reserve(5).unwrap();
+        let sent = ledger.reserve(5).unwrap();
+        ledger.mark_dispatched(sent.op).unwrap();
+        ledger.abandon(quiet.op).unwrap();
+        assert_eq!(ledger.status(quiet.op), Some(Status::Released));
+        assert_eq!(ledger.available().http_attempts, 1);
+        ledger.abandon(sent.op).unwrap();
+        #[cfg(not(feature = "mutant-timeout-refund"))]
+        {
+            assert_eq!(ledger.status(sent.op), Some(Status::Uncertain));
+            assert_eq!(ledger.reserved().http_attempts, 1);
+        }
     }
 }
