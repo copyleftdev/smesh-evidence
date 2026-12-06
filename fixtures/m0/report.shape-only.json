@@ -1,0 +1,51 @@
+{
+  "contract_version": "0.1",
+  "run_id": "permit-demo-01",
+  "outcome": "satisfied",
+  "sealed_at": "2026-12-06T03:00:04Z",
+  "policy_digest": "sha256:360ba3175d4caf8c53d9fd125ebaffe26f8562926018cc46fa2f2f4743fa699a",
+  "cap": {
+    "http_attempts": 4,
+    "body_bytes": 65536,
+    "model_attempts": 0,
+    "delegations": 0
+  },
+  "committed": {
+    "http_attempts": 2,
+    "body_bytes": 104,
+    "model_attempts": 0,
+    "delegations": 0
+  },
+  "reserved": {
+    "http_attempts": 0,
+    "body_bytes": 0,
+    "model_attempts": 0,
+    "delegations": 0
+  },
+  "available": {
+    "http_attempts": 2,
+    "body_bytes": 65432,
+    "model_attempts": 0,
+    "delegations": 0
+  },
+  "facets": [
+    {
+      "facet_id": "current",
+      "state": "accepted",
+      "evidence_ids": [
+        "ev-current"
+      ],
+      "reason_codes": []
+    },
+    {
+      "facet_id": "earlier",
+      "state": "accepted",
+      "evidence_ids": [
+        "ev-earlier"
+      ],
+      "reason_codes": []
+    }
+  ],
+  "replayable": false,
+  "journal_digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}

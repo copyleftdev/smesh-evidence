@@ -1,0 +1,38 @@
+{
+  "contract_version": "0.1",
+  "run_id": "permit-demo-01",
+  "goal": "Did the fictional City of Tern change its permit requirement?",
+  "mode": "local",
+  "policy_digest": "sha256:360ba3175d4caf8c53d9fd125ebaffe26f8562926018cc46fa2f2f4743fa699a",
+  "created_at": "2026-12-06T03:00:00Z",
+  "deadline": "2026-12-06T03:01:00Z",
+  "seed": 42,
+  "crawl_depth": 2,
+  "delegation_depth": 0,
+  "allowed_origins": [
+    "https://city.tern.example",
+    "https://archive.tern.example"
+  ],
+  "budget": {
+    "http_attempts": 4,
+    "body_bytes": 65536,
+    "model_attempts": 0,
+    "delegations": 0
+  },
+  "facets": [
+    {
+      "facet_id": "current",
+      "question": "What is the current requirement?",
+      "required": true,
+      "capability_id": "live-docs",
+      "authority_profile_id": "official-policy"
+    },
+    {
+      "facet_id": "earlier",
+      "question": "What was the earlier requirement?",
+      "required": true,
+      "capability_id": "archive",
+      "authority_profile_id": "official-archive"
+    }
+  ]
+}
