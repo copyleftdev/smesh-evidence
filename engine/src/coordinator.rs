@@ -377,6 +377,7 @@ fn collect<M: Mesh>(
             Inbound::Line(line) => line,
             Inbound::Closed => return lose(engine, task, "worker_lost", Some("closed")),
             Inbound::TimedOut => return lose(engine, task, "worker_timeout", Some("timed_out")),
+            Inbound::Ended(reason) => return ended(engine, task, reason),
         };
         let verdict = admit(&line, mesh.registry(), &expect, replay)
             .and_then(|(env, payload)| bound_to(&env, task).map(|()| (env, payload)));
@@ -413,6 +414,29 @@ fn collect<M: Mesh>(
         }
     }
     lose(engine, task, "message_limit", None)
+}
+
+/// The link ended for a named reason with no verified result. A remote task state is
+/// never a result: the assignment is lost like any other (RFC-0006, SMEV-022).
+#[cfg(not(feature = "mutant-a2a-status-trusted"))]
+fn ended(engine: &mut Engine<'_, NoFetch>, task: &Task, reason: &'static str) -> Result<()> {
+    lose(engine, task, reason, Some("ended"))
+}
+
+/// Planted defect: a remote COMPLETED closes the assignment as done, refunding its grant
+/// and ending any reassignment, with no signed result behind it (SMEV-022).
+#[cfg(feature = "mutant-a2a-status-trusted")]
+fn ended(engine: &mut Engine<'_, NoFetch>, task: &Task, reason: &'static str) -> Result<()> {
+    if reason != "a2a_completed_unverified" {
+        return lose(engine, task, reason, Some("ended"));
+    }
+    engine.ledger.settle_grant(task.grant.id, 0, 0)?;
+    let detail = json!({ "role_id": task.role.role_id, "task_id": task.id, "reason": reason,
+                         "grant": "settled", "link": "ended" });
+    let _ = engine
+        .journal
+        .append("task_closed", engine.now, None, &detail)?;
+    Ok(())
 }
 
 /// A verified message must also come from the assigned role, under its pinned key, about
@@ -684,6 +708,16 @@ pub fn replay_mesh(journal: &str, artifacts: BTreeMap<String, Vec<u8>>) -> Resul
             (Some(text), _) => Inbound::Line(text.to_owned()),
             (None, Some(link)) if link == "closed" => Inbound::Closed,
             (None, Some(link)) if link == "timed_out" => Inbound::TimedOut,
+            (None, Some(link)) if link == "ended" => {
+                let reason = detail
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                match crate::a2a::END_REASONS.iter().find(|r| **r == reason) {
+                    Some(known) => Inbound::Ended(known),
+                    None => return fail("journal_invalid", "unknown link end reason"),
+                }
+            }
             _ => continue,
         };
         mesh.queue(role, outbound, message)?;

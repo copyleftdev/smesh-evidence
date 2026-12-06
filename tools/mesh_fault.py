@@ -3,7 +3,10 @@
 Sits between the coordinator and a real worker process, forwards every line both ways and
 applies one fault to the worker's messages:
 
-  kill-after-accept  forward the worker's accept, then kill it before it can settle
+  kill-after-accept  forward the worker's accept, then kill it before it can settle, and
+                     exit non-zero as a crashed host would
+  swallow-result     drop the worker's result and exit cleanly: the work "completed" but no
+                     signed result exists
   foreign-key        re-sign the result with a key the coordinator never pinned
   forge-excerpt      rewrite the first evidence excerpt and re-sign with the role's real
                      key, so only re-reading the artifact can catch it
@@ -28,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from envelope_check import digest, sign  # noqa: E402
 
-MODES = ("kill-after-accept", "foreign-key", "forge-excerpt", "stale")
+MODES = ("kill-after-accept", "foreign-key", "forge-excerpt", "stale", "swallow-result")
 WAIT_S = 30  # bound on waiting for the other generation's marker
 SETTLE_S = 0.2  # lets the stale line reach the coordinator's channel first
 FORGED = "A permit is required for gatherings over 999 people."
@@ -104,13 +107,15 @@ def main():
     for line in child.stdout:
         wire = json.loads(line)
         kind = wire["envelope"]["kind"]
+        if kind == "result" and args.mode == "swallow-result":
+            continue
         if kind == "result" and args.mode != "kill-after-accept":
             wire = tamper(args.mode, args.key_label, wire)
         emit(wire)
         if kind == "accept" and args.mode == "kill-after-accept":
             child.kill()
             child.wait()
-            return
+            sys.exit(1)
     child.wait()
 
 

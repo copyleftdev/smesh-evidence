@@ -4,6 +4,7 @@
 //! frontier, a policy-bound fetch kernel, a four-dimension ledger, an exact-byte verifier,
 //! an append-only journal and offline replay.
 
+pub mod a2a;
 pub mod adapter;
 pub mod clock;
 pub mod coordinator;

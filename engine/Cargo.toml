@@ -45,6 +45,7 @@ mutant-missing-audience-check = []
 mutant-unreached-branch-complete = []
 mutant-fence-not-bumped = []
 mutant-quic-pin-ignored = []
+mutant-a2a-status-trusted = []
 
 [lints.rust]
 unsafe_code = "forbid"

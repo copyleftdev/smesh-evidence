@@ -145,5 +145,12 @@
   "requirement": "Over the QUIC transport the mesh witness reaches the same verdicts as over pipes, and a worker host that cannot pin the coordinator's exact certificate never joins the mesh.",
   "mutation": "quic_pin_ignored",
   "gate": "S3"
+ },
+ {
+  "id": "SMEV-022",
+  "rfc": "RFC-0006",
+  "requirement": "Over A2A, a remote task state never stands in for a signed result: a task the remote marks completed without a verified result leaves its assignment lost and its grant reserved, and a peer whose Agent Card does not offer A2A version 1.0 over JSON-RPC is never sent a task.",
+  "mutation": "a2a_status_trusted",
+  "gate": "S3"
  }
 ]

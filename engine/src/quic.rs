@@ -45,8 +45,18 @@ const KEEP_ALIVE: Duration = Duration::from_secs(5);
 const DRAIN: Duration = Duration::from_secs(5);
 const CERT_FILE: &str = "coordinator-cert.der";
 
-/// One line from worker generation `n`, or `None` when its stream ended.
-pub type Tagged = (usize, Option<String>);
+/// What one worker generation's link produced.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    Line(String),
+    /// The link closed: the worker exited, was killed, or its stream ended.
+    Closed,
+    /// The link ended for a named reason (A2A: a remote task state, never a result).
+    Ended(&'static str),
+}
+
+/// One event from worker generation `n`.
+pub type Tagged = (usize, Event);
 
 fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::aws_lc_rs::default_provider())
@@ -103,7 +113,7 @@ impl QuicServer {
 
     /// Bind one endpoint for one worker generation and serve it on its own thread. Lines
     /// arrive tagged on `inbound`; lines for the worker go on the returned sender, queued
-    /// until the worker connects. A failed or finished stream reports `(generation, None)`.
+    /// until the worker connects. A failed or finished stream reports `Event::Closed`.
     pub fn generation(
         &self,
         token: String,
@@ -126,7 +136,7 @@ impl QuicServer {
                 };
                 let _ = addr_send.send(endpoint.local_addr().ok());
                 serve(&endpoint, &token, generation, &inbound, out_recv).await;
-                let _ = inbound.send((generation, None));
+                let _ = inbound.send((generation, Event::Closed));
                 endpoint.close(0u32.into(), b"done");
             });
         });
@@ -169,7 +179,7 @@ async fn serve(
         let _ = send.finish();
     });
     while let Some(line) = read_line(&mut reader).await {
-        if inbound.send((generation, Some(line))).is_err() {
+        if inbound.send((generation, Event::Line(line))).is_err() {
             return;
         }
     }
