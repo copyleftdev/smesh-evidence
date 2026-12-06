@@ -24,6 +24,13 @@ class MeshMutants(unittest.TestCase):
         self.assertEqual(caught.exception.code, "pin_ignored")
         self.assertIn("'archive'", str(caught.exception))
 
+    def test_a2a_status_trusted_killed(self):
+        with self.assertRaises(Fault) as caught:
+            mesh_check.check_mesh("a2a_status_trusted")
+        self.assertEqual(caught.exception.code, "facet_state_wrong")
+        self.assertIn("a2a/", str(caught.exception))
+        self.assertIn("not_found_in_checked_sources", str(caught.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

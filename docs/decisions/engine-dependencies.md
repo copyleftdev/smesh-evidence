@@ -59,3 +59,9 @@ Status: accepted 2026-12-06 with the SMEV-021 issue (#48).
 
 These four bring 93 crates into `Cargo.lock` (40 to 133 packages), including `aws-lc-sys`, which builds C with `cmake`. `ring` remains in the lockfile as a transitive dependency of other crates but is not the TLS provider. `make check` builds everything offline from the local registry cache. Every crate is pinned exactly, and the lockfile is enforced with `--locked`.
 
+## M2: A2A adapter, no new crates
+
+Status: accepted 2026-12-06 with the SMEV-022 issue (#47).
+
+The A2A adapter adds no dependency. `a2a-lf` 0.4.3, the Linux Foundation's A2A v1 types, was read as the reference for wire shapes but is not linked. The adapter needs five fields of the Task, Message, Part and Agent Card types, and a dependency for those would bring a second HTTP stack beside quinn's. HTTP is a minimal HTTP/1.1 subset over `std::net`, limited to loopback peers, with bounded heads and bodies. Cross-host A2A (TLS, authentication schemes from the Agent Card) needs a real HTTP stack and a new record here.
+

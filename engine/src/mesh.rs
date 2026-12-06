@@ -48,6 +48,8 @@ pub enum Inbound {
     Closed,
     /// No message within the reply timeout.
     TimedOut,
+    /// The link ended for a named reason (an A2A task state). Never a result.
+    Ended(&'static str),
 }
 
 /// The coordinator's view of a mesh, live or replayed.
@@ -79,7 +81,14 @@ pub struct MeshConfig {
     /// `smesh-evidence quic-bridge -- WORKER...`. Absent: stdin/stdout pipes.
     #[serde(default)]
     pub quic_dir: Option<PathBuf>,
+    /// True: each worker command is an A2A peer, normally `smesh-evidence a2a-bridge --
+    /// WORKER...`, that prints `a2a-listening ADDR` and serves A2A v1.0 JSON-RPC there.
+    #[serde(default)]
+    pub a2a: bool,
 }
+
+/// Longest wait for an A2A bridge to announce its address ([C]).
+const A2A_ANNOUNCE: Duration = Duration::from_secs(10);
 
 /// Parse 64 hex characters into an Ed25519 signing key.
 pub fn signing_key(hex: &str) -> Result<SigningKey> {
@@ -95,13 +104,13 @@ pub fn signing_key(hex: &str) -> Result<SigningKey> {
     Ok(SigningKey::from_bytes(&bytes))
 }
 
-/// One line from worker generation `n` of a role, or `None` when its output closed.
-use crate::quic::{QuicServer, Tagged};
+use crate::quic::{Event, QuicServer, Tagged};
 
 /// Where the coordinator writes one generation's lines.
 enum Outbound {
     Pipe(ChildStdin),
     Quic(UnboundedSender<String>),
+    A2a(Sender<String>),
 }
 
 impl Outbound {
@@ -112,6 +121,9 @@ impl Outbound {
                 let _ = writeln!(stdin, "{line}").and_then(|()| stdin.flush());
             }
             Self::Quic(sender) => {
+                let _ = sender.send(line.to_owned());
+            }
+            Self::A2a(sender) => {
                 let _ = sender.send(line.to_owned());
             }
         }
@@ -164,6 +176,54 @@ impl RoleLinks {
         Ok(())
     }
 
+    /// Start one more generation as an A2A peer and make it current: read the address it
+    /// announces, then run the coordinator's A2A link to it on its own thread.
+    fn spawn_a2a(&mut self, command: &[String]) -> Result<()> {
+        if self.children.len() >= MAX_GENERATIONS {
+            return fail("worker_spawn_failed", "generation limit reached");
+        }
+        let (program, args) = command
+            .split_first()
+            .ok_or_else(|| Error::new("mesh_config_invalid", "empty worker command"))?;
+        let mut child = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .or_else(|e| fail("worker_spawn_failed", e.to_string()))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| Error::new("worker_io", "stdout"))?;
+        let (announce_send, announce) = channel();
+        let _announcer = thread::spawn(move || {
+            let mut line = String::new();
+            let _ = BufReader::new(stdout)
+                .take(MAX_LINE_BYTES)
+                .read_line(&mut line);
+            let _ = announce_send.send(line);
+        });
+        let line = announce.recv_timeout(A2A_ANNOUNCE).unwrap_or_default();
+        let Some(addr) = line
+            .trim()
+            .strip_prefix("a2a-listening ")
+            .and_then(|a| a.parse::<std::net::SocketAddr>().ok())
+        else {
+            let _ = child.kill();
+            return fail(
+                "worker_spawn_failed",
+                "A2A peer did not announce an address",
+            );
+        };
+        let generation = self.children.len();
+        let (out_send, out_recv) = channel();
+        let inbound = self.send.clone();
+        let _link = thread::spawn(move || crate::a2a::link(addr, generation, &inbound, &out_recv));
+        self.children.push((child, Outbound::A2a(out_send)));
+        Ok(())
+    }
+
     /// Start one more generation over pipes and make it current.
     fn spawn(&mut self, command: &[String]) -> Result<()> {
         if self.children.len() >= MAX_GENERATIONS {
@@ -195,10 +255,10 @@ impl RoleLinks {
                 let mut line = String::new();
                 let read = (&mut reader).take(MAX_LINE_BYTES).read_line(&mut line);
                 if !matches!(read, Ok(n) if n > 0) {
-                    let _ = send.send((generation, None));
+                    let _ = send.send((generation, Event::Closed));
                     return;
                 }
-                if send.send((generation, Some(line))).is_err() {
+                if send.send((generation, Event::Line(line))).is_err() {
                     return;
                 }
             }
@@ -214,9 +274,10 @@ impl RoleLinks {
         loop {
             let left = deadline.map_or(timeout, |d| d.saturating_duration_since(Instant::now()));
             match self.lines.recv_timeout(left) {
-                Ok((_, Some(text))) => return Inbound::Line(text.trim_end().to_owned()),
-                Ok((n, None)) if n == current => return Inbound::Closed,
-                Ok((_, None)) => {}
+                Ok((_, Event::Line(text))) => return Inbound::Line(text.trim_end().to_owned()),
+                Ok((n, Event::Closed)) if n == current => return Inbound::Closed,
+                Ok((n, Event::Ended(reason))) if n == current => return Inbound::Ended(reason),
+                Ok((_, Event::Closed | Event::Ended(_))) => {}
                 Err(RecvTimeoutError::Timeout) => return Inbound::TimedOut,
                 Err(RecvTimeoutError::Disconnected) => return Inbound::Closed,
             }
@@ -249,6 +310,12 @@ impl ExecMesh {
             .map_err(|_| Error::new("key_invalid", "seed file is not UTF-8"))?;
         let key = signing_key(&seed)?;
         let registry = Registry::from_json(&read_bounded(&config.registry)?)?;
+        if config.a2a && config.quic_dir.is_some() {
+            return fail(
+                "mesh_config_invalid",
+                "choose one transport: quic_dir or a2a",
+            );
+        }
         let quic = config
             .quic_dir
             .as_deref()
@@ -281,6 +348,9 @@ impl Mesh for ExecMesh {
             .links
             .entry(role_id.to_owned())
             .or_insert_with(RoleLinks::new);
+        if self.config.a2a {
+            return links.spawn_a2a(command);
+        }
         match &self.quic {
             Some(server) => {
                 let token = crate::quic::token(&self.key, role_id, links.children.len());
