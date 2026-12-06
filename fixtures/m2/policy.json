@@ -4,7 +4,8 @@
   "extractor": "markdown-links-v1",
   "mesh": {
     "coordinator_id": "coordinator",
-    "reply_timeout_ms": 10000,
+    "reassign_limit": 1,
+    "reply_timeout_ms": 2000,
     "roles": [
       {
         "capability_id": "live-docs",

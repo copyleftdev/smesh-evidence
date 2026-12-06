@@ -85,24 +85,26 @@ pub fn command(args: &[String]) -> Result<String> {
         .position(|a| a == "--exec")
         .ok_or_else(|| Error::new("usage", USAGE))?;
     let fetcher_command = args.get(exec_at.saturating_add(1)..).unwrap_or_default();
-    let offer = worker.await_offer()?;
+    let (offer, epoch) = worker.await_offer()?;
     worker.send(
         "accept",
         &offer.task_id,
+        epoch,
         &serde_json::json!({ "task_id": offer.task_id }).to_string(),
     )?;
     let outcome = worker.work(&offer, fetcher_command)?;
     let payload =
         serde_json::to_string(&outcome).map_err(|e| Error::new("result_invalid", e.to_string()))?;
-    worker.send("result", &offer.task_id, &payload)?;
+    worker.send("result", &offer.task_id, epoch, &payload)?;
     Ok(String::new())
 }
 
 impl Worker {
-    /// Read until a verified offer for this role arrives. Unverified lines are dropped.
-    fn await_offer(&self) -> Result<Offer> {
-        let expect =
-            coordinator::expect(&self.run, &self.role.role_id, now(&self.run)?, FIRST_EPOCH);
+    /// Read until a verified offer for this role arrives; return it with its fencing
+    /// epoch. Unverified lines are dropped. The worker takes the epoch the coordinator
+    /// signed: fencing protects the coordinator from stale workers, not the reverse.
+    fn await_offer(&self) -> Result<(Offer, u64)> {
+        let now = now(&self.run)?;
         let mut replay = ReplayStore::default();
         let stdin = std::io::stdin();
         let mut input = stdin.lock();
@@ -112,6 +114,9 @@ impl Worker {
             if !matches!(read, Ok(n) if n > 0) {
                 return fail("coordinator_gone", "stdin closed before an offer");
             }
+            let epoch = serde_json::from_str::<Wire>(line.trim_end())
+                .map_or(FIRST_EPOCH, |w| w.envelope.fence_epoch);
+            let expect = coordinator::expect(&self.run, &self.role.role_id, now, epoch);
             let Ok((env, payload)) =
                 coordinator::admit(line.trim_end(), &self.registry, &expect, &mut replay)
             else {
@@ -127,7 +132,7 @@ impl Worker {
             let offer: Offer = serde_json::from_str(&payload)
                 .map_err(|e| Error::new("offer_invalid", e.to_string()))?;
             self.check_offer(&offer, &env.task_id)?;
-            return Ok(offer);
+            return Ok((offer, env.fence_epoch));
         }
         fail("offer_missing", "message limit reached before an offer")
     }
@@ -153,15 +158,17 @@ impl Worker {
         Ok(())
     }
 
-    fn send(&self, kind: &str, task_id: &str, payload: &str) -> Result<()> {
-        let id = format!("{kind}-{task_id}-{FIRST_EPOCH}");
+    fn send(&self, kind: &str, task_id: &str, epoch: u64, payload: &str) -> Result<()> {
+        // Unique per process as well as per epoch: a replacement generation never reuses
+        // its predecessor's message IDs, so only the fence can stop a stale message.
+        let id = format!("{kind}-{task_id}-{epoch}-p{}", std::process::id());
         let ids = [
             id.as_str(),
             task_id,
             self.role.role_id.as_str(),
             self.coordinator_id.as_str(),
         ];
-        let mut env = coordinator::unsigned(&self.run, kind, ids, FIRST_EPOCH, payload);
+        let mut env = coordinator::unsigned(&self.run, kind, ids, epoch, payload);
         env.key_id.clone_from(&self.role.key_id);
         envelope::sign(&mut env, &self.key)?;
         let line = serde_json::to_string(&Wire {

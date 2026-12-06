@@ -12,6 +12,12 @@ class MeshMutants(unittest.TestCase):
         self.assertEqual(caught.exception.code, "outcome_wrong")
         self.assertIn("archive-killed: satisfied != partial", str(caught.exception))
 
+    def test_fence_not_bumped_killed(self):
+        with self.assertRaises(Fault) as caught:
+            mesh_check.check_mesh("fence_not_bumped")
+        self.assertEqual(caught.exception.code, "stale_result_admitted")
+        self.assertIn("stale-worker:", str(caught.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

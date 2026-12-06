@@ -3,7 +3,7 @@
   "run_id": "permit-mesh-01",
   "goal": "Did the fictional City of Tern change its permit requirement?",
   "mode": "local",
-  "policy_digest": "sha256:21bf8681925c0e11a04386925b9b58d5b3c16b901c2d2726f21d63273d0f4b82",
+  "policy_digest": "sha256:2ed5017f0b5ff183cb1f837cbaf7515d8be3ca79b4dda9fe316fd0acb4018ae6",
   "created_at": "2026-12-06T03:00:00Z",
   "deadline": "2026-12-06T03:01:00Z",
   "seed": 42,
@@ -14,10 +14,10 @@
     "https://archive.tern.example"
   ],
   "budget": {
-    "http_attempts": 4,
+    "http_attempts": 8,
     "body_bytes": 65536,
     "model_attempts": 0,
-    "delegations": 2
+    "delegations": 4
   },
   "facets": [
     {

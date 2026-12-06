@@ -81,7 +81,9 @@ Slice 1 qualifies SMEV-011's verifier. Signed envelopes use Ed25519 over a domai
 
 Slice 2 qualifies SMEV-012 and SMEV-011's "no evidence accepted" half. One mesh has explicitly assigned live and archive roles as separate worker processes. Grants are reserved in the root ledger before dispatch, and messages are admitted only through the verifier. The coordinator re-reads artifacts and re-checks every excerpt. `tools/mesh_check.py` runs four scenarios (happy, archive killed, unpinned key, forged excerpt) with byte-identical replay and the root cap checked in every one, and kills `unreached_branch_complete`.
 
-Still open for M2: reassignment with a bumped fencing epoch, and its stale-worker witness; the local A2A and QUIC adapters.
+Slice 3 qualifies SMEV-020, the stale-worker fence. A lost assignment is reassigned to a fresh worker under the next fencing epoch, with a new grant; the lost grant stays reserved. A superseded worker's late result is rejected `stale_fence` and the new result settles. `tools/mesh_check.py` gains a `stale-worker` scenario and kills `fence_not_bumped`.
+
+Still open for M2: the local A2A and QUIC adapters.
 
 ## Exits
 
@@ -89,7 +91,7 @@ Still open for M2: reassignment with a bumped fencing epoch, and its stale-worke
 |---|---|---|---|
 | M0 | Single-process Rust runner, scripted fixture adapters, deterministic frontier, immutable artifacts and journal, verifier, sealed report, CLI | One task succeeds end to end; partial and blocked are distinct; offline replay matches; no network or credentials; the engine replaces the reference crawl on the canary gym corpus and meets SMEV-017 | SMEV-001, SMEV-002, SMEV-003, SMEV-004, SMEV-005, SMEV-006, SMEV-007, SMEV-008, SMEV-009, SMEV-013, SMEV-014, SMEV-015, SMEV-016, SMEV-017 |
 | M1 | Router port, deterministic shortlist, fake Jev adapter with fallback, journaled observations | Every candidate is admitted deterministically; unknown candidate, quota, stale slate and timeout all fall back; held-out routing comparison on identical inputs | SMEV-010, SMEV-018, SMEV-019 |
-| M2 | One mesh, explicitly dispatched live and archive roles, local A2A/QUIC adapters | Signed, replay-protected admission; stale worker fenced; both required branches recorded even if one misses diffusion; no root cap exceeded | SMEV-011, SMEV-012 |
+| M2 | One mesh, explicitly dispatched live and archive roles, local A2A/QUIC adapters | Signed, replay-protected admission; stale worker fenced; both required branches recorded even if one misses diffusion; no root cap exceeded | SMEV-011, SMEV-012, SMEV-020 |
 | M3 | Second mesh with an independent failure boundary, leased tickets, controlled reconnect | Crash and partition suite on the same root budget; honest failure when a required branch is lost; beats the one-mesh gate before becoming default | SMEV-005, SMEV-006, SMEV-012 (cross-mesh) |
 | M4 | KILO read-only fixture consumer, worker deployment docs, optional MCP | Schema compatibility; corrections replay; no live downstream actions; one operator walkthrough with block diagnostics and rollback | SMEV-013 (consumer) |
 

@@ -131,5 +131,12 @@
   "requirement": "Gym link text follows its declared style and that style's word contract with the facet topics, every style occurs in every world shape, and anchor text never changes a canary's verdict or the exhaustive attempt cost.",
   "mutation": "anchor_echo",
   "gate": "S3"
+ },
+ {
+  "id": "SMEV-020",
+  "rfc": "RFC-0006",
+  "requirement": "A result from a worker whose assignment was reassigned is rejected as stale under the new fencing epoch and contributes no evidence, while the reassigned worker's result settles the task.",
+  "mutation": "fence_not_bumped",
+  "gate": "S3"
  }
 ]

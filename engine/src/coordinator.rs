@@ -136,6 +136,8 @@ struct Task {
     id: String,
     facets: Vec<String>,
     grant: Grant,
+    /// Fencing epoch of this assignment: 1, raised by each reassignment.
+    epoch: u64,
 }
 
 /// Run the mesh to its end. The coordinator fetches nothing itself.
@@ -165,10 +167,83 @@ pub fn crawl_mesh<M: Mesh>(engine: &mut Engine<'_, NoFetch>, mesh: &mut M) -> Re
         offer(engine, &policy, task, mesh)?;
     }
     let mut replay = ReplayStore::default();
-    for task in &tasks {
-        collect(engine, &policy, task, mesh, &mut replay)?;
+    for task in tasks {
+        run_task(engine, &policy, task, mesh, &mut replay)?;
     }
     Ok(())
+}
+
+/// Collect one assignment; while it is lost and the limit allows, reassign it to a fresh
+/// worker generation under the next fencing epoch. A lost grant is never refunded, so
+/// each reassignment needs a new grant of its own.
+fn run_task<M: Mesh>(
+    engine: &mut Engine<'_, NoFetch>,
+    policy: &MeshPolicy,
+    first: Task,
+    mesh: &mut M,
+    replay: &mut ReplayStore,
+) -> Result<()> {
+    let mut task = first;
+    for round in 0..=policy.reassign_limit {
+        if round > 0 {
+            match reassign(engine, policy, &task, mesh)? {
+                Some(next) => task = next,
+                None => return Ok(()),
+            }
+        }
+        collect(engine, policy, &task, mesh, replay)?;
+        if !task.facets.iter().any(|f| engine.lost.contains_key(f)) {
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+/// The epoch a reassignment carries. Every later message must carry it; a message from
+/// an earlier generation is then `stale_fence` (RFC-0006).
+#[cfg(not(feature = "mutant-fence-not-bumped"))]
+fn next_epoch(epoch: u64) -> u64 {
+    epoch.saturating_add(1)
+}
+
+/// Planted defect: reassignment keeps the old epoch, so a superseded worker is not fenced.
+#[cfg(feature = "mutant-fence-not-bumped")]
+fn next_epoch(epoch: u64) -> u64 {
+    epoch
+}
+
+/// Reserve a new grant and offer the task again to a fresh worker generation. `None`
+/// when no grant can be reserved: the facets then stay lost.
+fn reassign<M: Mesh>(
+    engine: &mut Engine<'_, NoFetch>,
+    policy: &MeshPolicy,
+    task: &Task,
+    mesh: &mut M,
+) -> Result<Option<Task>> {
+    let Ok(grant) = engine
+        .ledger
+        .reserve_grant(task.grant.attempts, task.grant.bytes)
+    else {
+        return Ok(None);
+    };
+    let next = Task {
+        grant,
+        epoch: next_epoch(task.epoch),
+        ..task.clone()
+    };
+    let detail = json!({ "grant_id": grant.id, "role_id": next.role.role_id,
+                         "task_id": next.id, "facets": next.facets,
+                         "http_attempts": grant.attempts, "body_bytes": grant.bytes,
+                         "fence_epoch": next.epoch });
+    let _ = engine
+        .journal
+        .append("budget_reserved", engine.now, None, &detail)?;
+    for facet in &next.facets {
+        let _ = engine.lost.remove(facet);
+    }
+    mesh.spawn(&next.role.role_id)?;
+    offer(engine, policy, &next, mesh)?;
+    Ok(Some(next))
 }
 
 /// One task per role with matching facets, each with an even share of what is available.
@@ -192,7 +267,11 @@ fn assign(engine: &mut Engine<'_, NoFetch>, policy: &MeshPolicy) -> Result<Vec<T
             }
         }
     }
-    let share = u64::try_from(plan.len()).unwrap_or(u64::MAX);
+    // Room for every first assignment and every allowed reassignment.
+    let rounds = u64::from(policy.reassign_limit).saturating_add(1);
+    let share = u64::try_from(plan.len())
+        .unwrap_or(u64::MAX)
+        .saturating_mul(rounds);
     let available = engine.ledger.available();
     let attempts = available.http_attempts.checked_div(share).unwrap_or(0);
     let bytes = available.body_bytes.checked_div(share).unwrap_or(0);
@@ -206,7 +285,8 @@ fn assign(engine: &mut Engine<'_, NoFetch>, policy: &MeshPolicy) -> Result<Vec<T
         };
         let task_id = format!("t-{}", role.role_id);
         let detail = json!({ "grant_id": grant.id, "role_id": role.role_id, "task_id": task_id,
-                             "facets": facets, "http_attempts": attempts, "body_bytes": bytes });
+                             "facets": facets, "http_attempts": attempts, "body_bytes": bytes,
+                             "fence_epoch": FIRST_EPOCH });
         let _ = engine
             .journal
             .append("budget_reserved", engine.now, None, &detail)?;
@@ -215,6 +295,7 @@ fn assign(engine: &mut Engine<'_, NoFetch>, policy: &MeshPolicy) -> Result<Vec<T
             id: task_id,
             facets,
             grant,
+            epoch: FIRST_EPOCH,
         });
     }
     Ok(tasks)
@@ -262,7 +343,7 @@ fn offer<M: Mesh>(
     };
     let payload =
         serde_json::to_string(&body).map_err(|e| Error::new("offer_invalid", e.to_string()))?;
-    let id = format!("offer-{}-{FIRST_EPOCH}", task.id);
+    let id = format!("offer-{}-{}", task.id, task.epoch);
     let role = task.role.role_id.as_str();
     let ids = [
         id.as_str(),
@@ -270,7 +351,7 @@ fn offer<M: Mesh>(
         policy.coordinator_id.as_str(),
         role,
     ];
-    let unsigned = unsigned(engine.run, "offer", ids, FIRST_EPOCH, &payload);
+    let unsigned = unsigned(engine.run, "offer", ids, task.epoch, &payload);
     let line = mesh.send(role, unsigned, &payload)?;
     let detail = json!({ "role_id": role, "line": line });
     let _ = engine
@@ -288,7 +369,7 @@ fn collect<M: Mesh>(
     replay: &mut ReplayStore,
 ) -> Result<()> {
     let timeout = Duration::from_millis(policy.reply_timeout_ms);
-    let expect = expect(engine.run, &policy.coordinator_id, engine.now, FIRST_EPOCH);
+    let expect = expect(engine.run, &policy.coordinator_id, engine.now, task.epoch);
     let role = task.role.role_id.as_str();
     let mut accepted = false;
     for _ in 0..MAX_MESSAGES_PER_TASK {
