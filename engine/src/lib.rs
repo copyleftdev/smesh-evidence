@@ -7,6 +7,7 @@
 pub mod a2a;
 pub mod adapter;
 pub mod address;
+pub mod archive;
 pub mod circuit;
 pub mod clock;
 pub mod coordinator;

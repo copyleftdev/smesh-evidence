@@ -26,6 +26,7 @@ quinn = { version = "=0.11.12", default-features = false, features = ["runtime-t
 rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 webpki-roots = { version = "=1.0.12", default-features = false }
 circuitbreaker-rs = "=0.1.1"
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 rcgen = { version = "=0.14.10", default-features = false, features = ["aws_lc_rs", "crypto"] }
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "net", "io-util", "time", "process", "sync"] }
 
@@ -54,6 +55,9 @@ mutant-circuit-ignored = []
 mutant-wait-skipped = []
 mutant-retry-after-clamped = []
 mutant-fault-ends-run = []
+mutant-robots-any-4xx-allows = []
+mutant-index-interval-ignored = []
+mutant-snapshot-trust-unscoped = []
 
 [lints.rust]
 unsafe_code = "forbid"
