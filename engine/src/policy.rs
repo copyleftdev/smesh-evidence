@@ -49,6 +49,14 @@ pub struct Policy {
     /// Provider consultation settings, frozen in the policy digest. Absent: baseline only.
     #[serde(default)]
     pub router: Option<RouterPolicy>,
+    /// Frontier order within a level: `scent` (the baseline, default) or `discovery`
+    /// (breadth-first, the M0 order; an ablation arm for routing comparisons).
+    #[serde(default = "default_order")]
+    pub frontier_order: String,
+}
+
+fn default_order() -> String {
+    "scent".to_owned()
 }
 
 /// RFC-0005 knobs. Every value is a candidate setting ([C] in docs/decisions/numbers.md).
@@ -95,6 +103,12 @@ impl Policy {
             && self.extractor == "markdown-links-v1";
         if !bounded {
             return fail("policy_invalid", "unsupported or unbounded policy");
+        }
+        if !matches!(self.frontier_order.as_str(), "scent" | "discovery") {
+            return fail(
+                "policy_invalid",
+                "frontier_order must be scent or discovery",
+            );
         }
         if let Some(r) = self.router {
             let sane = (2..=MAX_SHORTLIST).contains(&r.shortlist)

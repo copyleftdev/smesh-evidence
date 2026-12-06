@@ -127,6 +127,13 @@
           "maximum": 60000
         }
       }
+    },
+    "frontier_order": {
+      "enum": [
+        "scent",
+        "discovery"
+      ],
+      "description": "Order within a frontier level: the scent baseline (default) or discovery order (breadth-first ablation)."
     }
   }
 }

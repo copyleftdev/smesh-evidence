@@ -4,7 +4,7 @@ import json
 
 from gym.world import ATTEMPTS_PER_URL, REDIRECT_CAP, SIZE_CAP
 
-def policy_document(world, router=None):
+def policy_document(world, router=None, order=None):
     """The run policy bytes. Their SHA-256 is the run request's policy_digest. `router`
     adds RFC-0005 consultation settings; without it the engine routes by baseline only."""
     doc = {
@@ -21,6 +21,8 @@ def policy_document(world, router=None):
     }
     if router is not None:
         doc["router"] = router
+    if order is not None:
+        doc["frontier_order"] = order
     return (json.dumps(doc, sort_keys=True, indent=2) + "\n").encode()
 
 
@@ -28,14 +30,15 @@ def world_id(world):
     return f"gym-{hashlib.sha256(world.nonce).hexdigest()[:6]}-{world.index}"
 
 
-def run_request(world, http_attempts, body_bytes, model_attempts=0, router=None):
+def run_request(world, http_attempts, body_bytes, model_attempts=0, router=None, order=None):
     """What an engine under test receives. It never sees the manifest."""
     return {
         "contract_version": "0.1",
         "run_id": world_id(world),
         "goal": "Locate every listed canary and quote its registration line.",
         "mode": "local",
-        "policy_digest": "sha256:" + hashlib.sha256(policy_document(world, router)).hexdigest(),
+        "policy_digest": "sha256:" + hashlib.sha256(
+            policy_document(world, router, order)).hexdigest(),
         "created_at": "2030-01-01T00:00:00Z",
         "deadline": "2030-01-02T00:00:00Z",
         "seed": world.index,
