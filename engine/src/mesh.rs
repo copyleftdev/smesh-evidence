@@ -54,6 +54,9 @@ pub enum Inbound {
     TimedOut,
     /// The holder's lease ran out with no renewal (RFC-0003, SMEV-035).
     LeaseExpired,
+    /// The assignment's worker belonged to a coordinator that crashed; a resumed
+    /// coordinator never hears from it again (RFC-0003, SMEV-037).
+    Interrupted,
     /// The link ended for a named reason (an A2A task state). Never a result.
     Ended(&'static str),
 }
@@ -524,6 +527,18 @@ impl ReplayMesh {
             self.received.push_back((role_id.to_owned(), message));
         }
         Ok(())
+    }
+}
+
+impl ReplayMesh {
+    /// Whether a journaled message to `role_id` is still waiting to be re-served.
+    pub fn pending_to(&self, role_id: &str) -> bool {
+        self.sent.get(role_id).is_some_and(|q| !q.is_empty())
+    }
+
+    /// Whether any journaled inbound event is still waiting to be re-served.
+    pub fn pending_inbound(&self) -> bool {
+        !self.received.is_empty()
     }
 }
 

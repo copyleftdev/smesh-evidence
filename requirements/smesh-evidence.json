@@ -250,5 +250,12 @@
   "requirement": "A specialist mesh spends only within the one grant its parent gave it: its own run is budgeted at that grant less the delegation the assignment itself is, its spend, sub-grants included, is committed at the parent within the grant, a failure inside it is reported under its signature without touching the parent's other assignments, and no lease it grants its own workers outlives what is left of its own lease, so when the parent's lease expires the whole specialist mesh has stopped dispatching before the parent hands the task on.",
   "mutation": "lease_cap_ignored",
   "gate": "S3"
+ },
+ {
+  "id": "SMEV-037",
+  "rfc": "RFC-0003",
+  "requirement": "A crashed mesh coordinator resumes from its journal: every message it sent or received is answered from the journal, every assignment the crash left open is closed as interrupted with its grant kept reserved and may be reassigned, and when grants are leased no reassigned task is given to a new worker until one TTL after the resume, so a worker orphaned by the crash has stopped dispatching before its replacement starts.",
+  "mutation": "resume_reassigns_at_once",
+  "gate": "S5"
  }
 ]
