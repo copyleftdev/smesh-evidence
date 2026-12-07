@@ -17,6 +17,9 @@ If a number has no source, the gate is made binary, the parameter is swept, or t
 | 2 MiB response ceiling | RFC-0002 default | [P] | SMESH Crawler `b2a5b97` default |
 | 5 redirect hops | RFC-0002 default | [P] | SMESH Crawler `b2a5b97` default |
 | 2 active specialists, 1 delegation hop | PRD topology | [C] | Starting configuration once M3 is enabled; not a performance claim |
+| Lease `ttl_ms` and `renew_ms` | RFC-0003 SMEV-035, `mesh.lease` | [C] | Operator settings with no default; `renew_ms < ttl_ms` is the only rule |
+| Lease witness: TTL 600 ms, renewal every 150 ms, partitioned first fetch held 2500 ms, live fetches held 400 ms | `tools/lease_check.py` | [C] | Chosen so each ordering the witness asserts holds with wide margins; no claim about real settings |
+| 4096 renewals per assignment, 4096 unacknowledged renewals per holder | `engine/src/coordinator.rs`, `engine/src/lease.rs` | [C] | Loop and memory bounds, not tuned |
 | Schema ceilings (for example `crawl_depth ≤ 64`, `delegation_depth ≤ 8`) | schemas/v1 | [C] | Input bounds for safety, one explicit limit on every input; not tuned |
 | Router consultation margin, 0 (consult only on a tied top score) | RFC-0005, `router.margin` | [C] | Frozen per run in the policy digest; to be swept on the tuning split |
 | Router shortlist, 8 candidates | RFC-0005, `router.shortlist` | [C] | Bounds what a provider sees; to be swept |

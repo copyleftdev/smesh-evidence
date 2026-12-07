@@ -149,6 +149,20 @@ pub struct MeshPolicy {
     pub reply_timeout_ms: u64,
     /// Times one lost assignment may be reassigned under a new fencing epoch ([C]).
     pub reassign_limit: u32,
+    /// Present: every grant is a wall-clock lease renewed by heartbeats (RFC-0003,
+    /// SMEV-035). Absent: grants last until settled or lost, as in M2.
+    #[serde(default)]
+    pub lease: Option<LeasePolicy>,
+}
+
+/// Lease timing, operator settings with no default ([C]).
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LeasePolicy {
+    /// How long a renewal keeps a lease alive.
+    pub ttl_ms: u64,
+    /// How often a holder asks for renewal; less than `ttl_ms`.
+    pub renew_ms: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -209,6 +223,9 @@ fn validate_mesh(mesh: &MeshPolicy, run: &RunRequest) -> Result<()> {
         && !ids.contains(mesh.coordinator_id.as_str())
         && (1..=MAX_ROUTER_TIMEOUT_MS).contains(&mesh.reply_timeout_ms)
         && mesh.reassign_limit <= MAX_REASSIGN
+        && mesh.lease.is_none_or(|l| {
+            (1..l.ttl_ms).contains(&l.renew_ms) && l.ttl_ms <= MAX_ROUTER_TIMEOUT_MS
+        })
         && run.delegation_depth == 1;
     if !sane {
         return fail(

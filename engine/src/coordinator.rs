@@ -12,7 +12,7 @@
 //! so `replay_mesh` rebuilds the same run offline without processes or keys.
 
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -23,13 +23,15 @@ use crate::engine::{Engine, Evidence, MAX_ALIASES, line_matches};
 use crate::envelope::{self, Envelope, Expect, Registry, ReplayStore};
 use crate::error::{Error, Result, fail};
 use crate::ledger::Grant;
-use crate::mesh::{Inbound, Mesh, ReplayMesh, Wire};
+use crate::mesh::{Inbound, Mesh, ReplayMesh, Wait, Wire};
 use crate::policy::{MeshPolicy, Role, Target};
 use crate::request::RunRequest;
 use crate::url;
 
-/// Most inbound messages read for one assignment before it is given up ([C]).
+/// Most unusable inbound messages read for one assignment before it is given up ([C]).
 pub const MAX_MESSAGES_PER_TASK: u32 = 16;
+/// Most lease renewals of one assignment: an input bound, not tuned ([C]).
+pub const MAX_RENEWALS: u32 = 4096;
 /// Most evidence records taken from one result.
 pub const MAX_RESULT_EVIDENCE: usize = 256;
 /// Most reason codes kept per remote facet (the journal schema's bound).
@@ -166,37 +168,122 @@ pub fn crawl_mesh<M: Mesh>(engine: &mut Engine<'_, NoFetch>, mesh: &mut M) -> Re
     for task in &tasks {
         offer(engine, &policy, task, mesh)?;
     }
+    let mut open: Vec<Open> = tasks
+        .into_iter()
+        .map(|t| Open::new(t, &policy, 0))
+        .collect();
     let mut replay = ReplayStore::default();
-    for task in tasks {
-        run_task(engine, &policy, task, mesh, &mut replay)?;
-    }
-    Ok(())
-}
-
-/// Collect one assignment; while it is lost and the limit allows, reassign it to a fresh
-/// worker generation under the next fencing epoch. A lost grant is never refunded, so
-/// each reassignment needs a new grant of its own.
-fn run_task<M: Mesh>(
-    engine: &mut Engine<'_, NoFetch>,
-    policy: &MeshPolicy,
-    first: Task,
-    mesh: &mut M,
-    replay: &mut ReplayStore,
-) -> Result<()> {
-    let mut task = first;
-    for round in 0..=policy.reassign_limit {
-        if round > 0 {
-            match reassign(engine, policy, &task, mesh)? {
-                Some(next) => task = next,
-                None => return Ok(()),
-            }
-        }
-        collect(engine, policy, &task, mesh, replay)?;
-        if !task.facets.iter().any(|f| engine.lost.contains_key(f)) {
+    let bound = event_bound(&policy, open.len());
+    for _ in 0..bound {
+        if open.is_empty() {
             return Ok(());
         }
+        let (role, event) = {
+            let waits: Vec<Wait<'_>> = open.iter().map(Open::wait).collect();
+            mesh.recv_any(&waits)?
+        };
+        let at = open
+            .iter()
+            .position(|o| o.task.role.role_id == role)
+            .ok_or_else(|| Error::new("mesh_state", format!("no open task for {role}")))?;
+        let current = open
+            .get_mut(at)
+            .ok_or_else(|| Error::new("mesh_state", "open task vanished"))?;
+        if step(engine, &policy, current, event, mesh, &mut replay)? == Step::Waiting {
+            continue;
+        }
+        let done = open.remove(at);
+        if let Some(next) = retry(engine, &policy, &done, mesh)? {
+            open.push(next);
+        }
     }
-    Ok(())
+    fail("mesh_unbounded", "event bound reached with tasks open")
+}
+
+/// Every event the loop may need: per assignment generation, its unusable messages, its
+/// renewals and a handful of lifecycle events.
+fn event_bound(policy: &MeshPolicy, tasks: usize) -> u64 {
+    let generations = u64::from(policy.reassign_limit)
+        .saturating_add(1)
+        .saturating_mul(u64::try_from(tasks).unwrap_or(u64::MAX));
+    let per = u64::from(MAX_MESSAGES_PER_TASK)
+        .saturating_add(u64::from(MAX_RENEWALS))
+        .saturating_add(4);
+    generations.saturating_mul(per)
+}
+
+/// Whether an assignment still needs events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Waiting,
+    Closed,
+}
+
+/// One assignment being collected.
+#[derive(Debug)]
+struct Open {
+    task: Task,
+    accepted: bool,
+    unusable: u32,
+    renewals: u32,
+    last_seq: Option<u64>,
+    /// Reassignments made before this one.
+    round: u32,
+    /// Wall-clock end of the current wait: the reply timeout, or once a lease is held,
+    /// the lease's expiry (RFC-0003, SMEV-035).
+    until: Instant,
+    expiry: Inbound,
+}
+
+impl Open {
+    fn new(task: Task, policy: &MeshPolicy, round: u32) -> Self {
+        Self {
+            task,
+            accepted: false,
+            unusable: 0,
+            renewals: 0,
+            last_seq: None,
+            round,
+            until: reply_deadline(policy),
+            expiry: Inbound::TimedOut,
+        }
+    }
+
+    fn wait(&self) -> Wait<'_> {
+        Wait {
+            role_id: &self.task.role.role_id,
+            until: self.until,
+            expiry: self.expiry.clone(),
+        }
+    }
+
+    /// A lease is held from the first acknowledged renewal on.
+    fn leased(&self) -> bool {
+        self.expiry == Inbound::LeaseExpired
+    }
+}
+
+fn reply_deadline(policy: &MeshPolicy) -> Instant {
+    let now = Instant::now();
+    now.checked_add(Duration::from_millis(policy.reply_timeout_ms))
+        .unwrap_or(now)
+}
+
+/// After an assignment closed: while its facets are lost and the limit allows, reassign
+/// it to a fresh worker generation under the next fencing epoch. A lost grant is never
+/// refunded, so each reassignment needs a new grant of its own.
+fn retry<M: Mesh>(
+    engine: &mut Engine<'_, NoFetch>,
+    policy: &MeshPolicy,
+    done: &Open,
+    mesh: &mut M,
+) -> Result<Option<Open>> {
+    let lost = done.task.facets.iter().any(|f| engine.lost.contains_key(f));
+    if !lost || done.round >= policy.reassign_limit {
+        return Ok(None);
+    }
+    let round = done.round.saturating_add(1);
+    Ok(reassign(engine, policy, &done.task, mesh)?.map(|t| Open::new(t, policy, round)))
 }
 
 /// The epoch a reassignment carries. Every later message must carry it; a message from
@@ -360,60 +447,152 @@ fn offer<M: Mesh>(
     Ok(())
 }
 
-/// Read one role's messages until its assignment settles or is lost.
-fn collect<M: Mesh>(
+/// Judge one event for an open assignment.
+fn step<M: Mesh>(
     engine: &mut Engine<'_, NoFetch>,
     policy: &MeshPolicy,
-    task: &Task,
+    open: &mut Open,
+    event: Inbound,
     mesh: &mut M,
     replay: &mut ReplayStore,
-) -> Result<()> {
-    let timeout = Duration::from_millis(policy.reply_timeout_ms);
-    let expect = expect(engine.run, &policy.coordinator_id, engine.now, task.epoch);
+) -> Result<Step> {
+    let task = open.task.clone();
+    let line = match event {
+        Inbound::Line(line) => line,
+        Inbound::Closed => return closed(engine, &task, "worker_lost", Some("closed")),
+        Inbound::TimedOut => return closed(engine, &task, "worker_timeout", Some("timed_out")),
+        Inbound::LeaseExpired => return lease_expired(engine, &task),
+        Inbound::Ended(reason) => {
+            ended(engine, &task, reason)?;
+            return Ok(Step::Closed);
+        }
+    };
+    if !open.leased() {
+        open.until = reply_deadline(policy);
+    }
     let role = task.role.role_id.as_str();
-    let mut accepted = false;
-    for _ in 0..MAX_MESSAGES_PER_TASK {
-        let line = match mesh.recv(role, timeout) {
-            Inbound::Line(line) => line,
-            Inbound::Closed => return lose(engine, task, "worker_lost", Some("closed")),
-            Inbound::TimedOut => return lose(engine, task, "worker_timeout", Some("timed_out")),
-            Inbound::Ended(reason) => return ended(engine, task, reason),
-        };
-        let verdict = admit(&line, mesh.registry(), &expect, replay)
-            .and_then(|(env, payload)| bound_to(&env, task).map(|()| (env, payload)));
-        let (kind, payload) = match verdict {
-            Ok((env, payload)) => (env.kind, payload),
-            Err(reason) => {
-                let detail = json!({ "role_id": role, "line": line, "reason": reason });
-                let _ = engine
-                    .journal
-                    .append("envelope_rejected", engine.now, None, &detail)?;
-                continue;
-            }
-        };
-        let detail = json!({ "role_id": role, "line": line });
-        match (kind.as_str(), accepted) {
-            ("accept", false) => {
-                accepted = true;
-                let _ = engine
-                    .journal
-                    .append("task_accepted", engine.now, None, &detail)?;
-            }
-            ("result", true) => {
-                let _ = engine
-                    .journal
-                    .append("task_closed", engine.now, None, &detail)?;
-                return settle(engine, task, &payload, mesh);
-            }
-            _ => {
-                let detail = json!({ "role_id": role, "line": line, "reason": "unexpected_kind" });
-                let _ = engine
-                    .journal
-                    .append("envelope_rejected", engine.now, None, &detail)?;
+    let expect = expect(engine.run, &policy.coordinator_id, engine.now, task.epoch);
+    let verdict = admit(&line, mesh.registry(), &expect, replay)
+        .and_then(|(env, payload)| bound_to(&env, &task).map(|()| (env, payload)));
+    let (kind, payload) = match verdict {
+        Ok((env, payload)) => (env.kind, payload),
+        Err(reason) => return unusable(engine, open, &line, reason),
+    };
+    let detail = json!({ "role_id": role, "line": line });
+    match (kind.as_str(), open.accepted) {
+        ("accept", false) => {
+            open.accepted = true;
+            let _ = engine
+                .journal
+                .append("task_accepted", engine.now, None, &detail)?;
+            renew(engine, policy, open, 0, mesh)
+        }
+        ("progress", true) if policy.lease.is_some() => {
+            match renewal_seq(&payload, &task.id).filter(|n| open.last_seq < Some(*n)) {
+                Some(seq) => {
+                    let _ = engine
+                        .journal
+                        .append("lease_renewed", engine.now, None, &detail)?;
+                    renew(engine, policy, open, seq, mesh)
+                }
+                None => unusable(engine, open, &line, "renewal_invalid"),
             }
         }
+        ("result", true) => {
+            let _ = engine
+                .journal
+                .append("task_closed", engine.now, None, &detail)?;
+            settle(engine, &task, &payload, mesh)?;
+            Ok(Step::Closed)
+        }
+        _ => unusable(engine, open, &line, "unexpected_kind"),
     }
-    lose(engine, task, "message_limit", None)
+}
+
+/// Journal an unusable message; too many lose the assignment.
+fn unusable(
+    engine: &mut Engine<'_, NoFetch>,
+    open: &mut Open,
+    line: &str,
+    reason: &str,
+) -> Result<Step> {
+    let detail = json!({ "role_id": open.task.role.role_id, "line": line, "reason": reason });
+    let _ = engine
+        .journal
+        .append("envelope_rejected", engine.now, None, &detail)?;
+    open.unusable = open.unusable.saturating_add(1);
+    if open.unusable >= MAX_MESSAGES_PER_TASK {
+        return closed(engine, &open.task, "message_limit", None);
+    }
+    Ok(Step::Waiting)
+}
+
+fn closed(
+    engine: &mut Engine<'_, NoFetch>,
+    task: &Task,
+    reason: &'static str,
+    link: Option<&str>,
+) -> Result<Step> {
+    lose(engine, task, reason, link)?;
+    Ok(Step::Closed)
+}
+
+/// The coordinator's own clock passed the lease's expiry with no renewal: the grant stays
+/// reserved and the task may be reassigned. The holder stopped dispatching no later than
+/// this, because its lease runs from when it sent the renewal, not when it arrived.
+fn lease_expired(engine: &mut Engine<'_, NoFetch>, task: &Task) -> Result<Step> {
+    closed(engine, task, "lease_expired", Some("lease_expired"))
+}
+
+/// The sequence number of a holder's renewal request for `task_id`.
+fn renewal_seq(payload: &str, task_id: &str) -> Option<u64> {
+    let body: Value = serde_json::from_str(payload).ok()?;
+    let fits = body.get("lease").and_then(Value::as_str) == Some("renew")
+        && body.get("task_id").and_then(Value::as_str) == Some(task_id);
+    fits.then(|| body.get("seq").and_then(Value::as_u64))
+        .flatten()
+}
+
+/// Extend the lease from now, the moment the request arrived, and acknowledge `seq`. The
+/// holder extends from when it sent `seq`, which is earlier, so its lease never outlives
+/// this one.
+fn renew<M: Mesh>(
+    engine: &mut Engine<'_, NoFetch>,
+    policy: &MeshPolicy,
+    open: &mut Open,
+    seq: u64,
+    mesh: &mut M,
+) -> Result<Step> {
+    let Some(lease) = policy.lease else {
+        return Ok(Step::Waiting);
+    };
+    open.renewals = open.renewals.saturating_add(1);
+    if open.renewals > MAX_RENEWALS {
+        return closed(engine, &open.task, "renewal_limit", None);
+    }
+    let now = Instant::now();
+    open.until = now
+        .checked_add(Duration::from_millis(lease.ttl_ms))
+        .unwrap_or(now);
+    open.expiry = Inbound::LeaseExpired;
+    open.last_seq = Some(seq);
+    let task = &open.task;
+    let payload = json!({ "lease": "renewed", "seq": seq, "task_id": task.id }).to_string();
+    let id = format!("renewed-{}-{}-{seq}", task.id, task.epoch);
+    let role = task.role.role_id.as_str();
+    let ids = [
+        id.as_str(),
+        task.id.as_str(),
+        policy.coordinator_id.as_str(),
+        role,
+    ];
+    let unsigned = unsigned(engine.run, "progress", ids, task.epoch, &payload);
+    let line = mesh.send(role, unsigned, &payload)?;
+    let detail = json!({ "role_id": role, "line": line });
+    let _ = engine
+        .journal
+        .append("lease_acknowledged", engine.now, None, &detail)?;
+    Ok(Step::Waiting)
 }
 
 /// The link ended for a named reason with no verified result. A remote task state is
@@ -705,7 +884,7 @@ pub fn replay_mesh(journal: &str, artifacts: BTreeMap<String, Vec<u8>>) -> Resul
             .get("role_id")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let outbound = matches!(kind, "signal_sent" | "task_offered");
+        let outbound = matches!(kind, "signal_sent" | "task_offered" | "lease_acknowledged");
         let message = match (
             detail.get("line").and_then(Value::as_str),
             detail.get("link"),
@@ -713,6 +892,7 @@ pub fn replay_mesh(journal: &str, artifacts: BTreeMap<String, Vec<u8>>) -> Resul
             (Some(text), _) => Inbound::Line(text.to_owned()),
             (None, Some(link)) if link == "closed" => Inbound::Closed,
             (None, Some(link)) if link == "timed_out" => Inbound::TimedOut,
+            (None, Some(link)) if link == "lease_expired" => Inbound::LeaseExpired,
             (None, Some(link)) if link == "ended" => {
                 let reason = detail
                     .get("reason")

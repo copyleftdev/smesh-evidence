@@ -224,7 +224,10 @@ impl<'a, F: Fetcher> Engine<'a, F> {
                 Err(e)
                     if matches!(
                         e.code,
-                        "budget_exhausted" | "deadline_reached" | "adapter_failed"
+                        "budget_exhausted"
+                            | "deadline_reached"
+                            | "adapter_failed"
+                            | "lease_expired"
                     ) =>
                 {
                     self.halted = Some(e.code);
@@ -664,6 +667,9 @@ impl<'a, F: Fetcher> Engine<'a, F> {
     fn attempt(&mut self, target: &str, attempt: u32) -> Result<(Response, bool)> {
         if self.now >= self.deadline {
             return fail("deadline_reached", target.to_owned());
+        }
+        if self.fetcher.lease_expired() {
+            return fail("lease_expired", target.to_owned());
         }
         let (pin, addresses) = match self.judge_hop(target, attempt)? {
             Hop::Scripted => (None, Vec::new()),

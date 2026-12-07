@@ -14,6 +14,10 @@ applies one fault to the worker's messages:
                      reassigns; it then sends its (validly signed, old-epoch) result after
                      the second generation has accepted and before that one answers.
                      Ordering uses marker files in --marker-dir, not sleeps.
+  partition          the first generation's link goes dark right after its accept and the
+                     coordinator's first lease acknowledgement: nothing more passes either
+                     way, and the link stays open, as a network partition would leave it.
+                     Later generations pass through.
 
     python3 tools/mesh_fault.py MODE --key-label LABEL [--marker-dir DIR] -- WORKER...
 
@@ -31,7 +35,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from envelope_check import digest, sign  # noqa: E402
 
-MODES = ("kill-after-accept", "foreign-key", "forge-excerpt", "stale", "swallow-result")
+MODES = ("kill-after-accept", "foreign-key", "forge-excerpt", "stale", "swallow-result",
+         "partition")
 WAIT_S = 30  # bound on waiting for the other generation's marker
 SETTLE_S = 0.2  # lets the stale line reach the coordinator's channel first
 FORGED = "A permit is required for gatherings over 999 people."
@@ -87,6 +92,42 @@ def stale(child, markers):
     child.wait()
 
 
+def partition(command, markers):
+    """First generation: pass the accept up and the first acknowledgement down, then drop
+    everything both ways while holding the link open. Later generations pass through."""
+    first = not (markers / "first").exists()
+    (markers / "first").touch()
+    child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    if not first:
+        threading.Thread(target=pump, args=(sys.stdin, child.stdin), daemon=True).start()
+        for line in child.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+        child.wait()
+        return
+    dark = threading.Event()
+
+    def down():
+        for line in sys.stdin:
+            if dark.is_set():
+                continue
+            child.stdin.write(line)
+            child.stdin.flush()
+            envelope = json.loads(line)["envelope"]
+            if envelope["kind"] == "progress" and envelope["task_id"] != "signal":
+                dark.set()
+                (markers / "dark").touch()
+
+    reader = threading.Thread(target=down, daemon=True)
+    reader.start()
+    for line in child.stdout:
+        if not dark.is_set():
+            sys.stdout.write(line)
+            sys.stdout.flush()
+    child.wait()
+    reader.join()  # hold the link open until the coordinator ends it
+
+
 def main():
     if "--" not in sys.argv:
         sys.exit("usage: mesh_fault.py MODE --key-label LABEL -- WORKER COMMAND...")
@@ -99,6 +140,9 @@ def main():
     command = sys.argv[split + 1:]
     if not command:
         sys.exit("mesh_fault.py: no worker command")
+    if args.mode == "partition":
+        partition(command, args.marker_dir)
+        return
     child = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     threading.Thread(target=pump, args=(sys.stdin, child.stdin), daemon=True).start()
     if args.mode == "stale":

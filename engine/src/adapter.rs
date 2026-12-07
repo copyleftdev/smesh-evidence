@@ -50,6 +50,12 @@ pub trait Fetcher {
         None
     }
 
+    /// Whether this adapter's lease has run out (RFC-0003, SMEV-035): the kernel then
+    /// dispatches nothing more. Only a mesh worker holds a lease.
+    fn lease_expired(&self) -> bool {
+        false
+    }
+
     /// Wait out a `Retry-After` before the next attempt. Only a live adapter really
     /// waits; scripted and replayed runs advance the logical clock alone.
     fn wait(&mut self, _seconds: u32) {}

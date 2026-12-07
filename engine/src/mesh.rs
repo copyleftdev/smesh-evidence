@@ -31,6 +31,8 @@ use crate::state::read_bounded;
 pub const MAX_LINE_BYTES: u64 = 1 << 20;
 /// Most messages a replay journal may hold per role and direction.
 const MAX_QUEUED: usize = 4096;
+/// Most inbound events a replay journal may hold in all.
+const MAX_INBOUND: usize = 65_536;
 
 /// One message on a link.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,8 +50,19 @@ pub enum Inbound {
     Closed,
     /// No message within the reply timeout.
     TimedOut,
+    /// The holder's lease ran out with no renewal (RFC-0003, SMEV-035).
+    LeaseExpired,
     /// The link ended for a named reason (an A2A task state). Never a result.
     Ended(&'static str),
+}
+
+/// One role the coordinator is waiting on, and until when.
+#[derive(Debug, Clone)]
+pub struct Wait<'a> {
+    pub role_id: &'a str,
+    pub until: Instant,
+    /// What passing `until` means: `TimedOut` or `LeaseExpired`.
+    pub expiry: Inbound,
 }
 
 /// The coordinator's view of a mesh, live or replayed.
@@ -59,7 +72,10 @@ pub trait Mesh {
     fn spawn(&mut self, role_id: &str) -> Result<()>;
     /// Sign `envelope` as the coordinator, send it with `payload`, and return the wire line.
     fn send(&mut self, role_id: &str, envelope: Envelope, payload: &str) -> Result<String>;
-    fn recv(&mut self, role_id: &str, timeout: Duration) -> Inbound;
+    /// The next event from any role in `waits`: a line, a closed or ended current link,
+    /// or the expiry of the earliest wait. Messages from other roles are dropped unread.
+    /// A replay returns the journaled events in order and never looks at a clock.
+    fn recv_any(&mut self, waits: &[Wait<'_>]) -> Result<(String, Inbound)>;
     /// An artifact's bytes from the content-addressed store, by `sha256:` digest.
     fn artifact(&mut self, digest: &str) -> Option<Vec<u8>>;
 }
@@ -133,21 +149,31 @@ impl Outbound {
 /// Most worker generations per role: the first assignment plus every reassignment.
 pub const MAX_GENERATIONS: usize = 64;
 
+/// An event from one generation of one role.
+type RoleEvent = (String, usize, Event);
+
 /// Every worker generation of one role feeds one channel, so a superseded worker's late
-/// message still reaches the coordinator and is judged (and fenced) like any other.
+/// message still reaches the coordinator and is judged (and fenced) like any other. A
+/// forwarder moves the role's events onto the mesh's shared channel.
 struct RoleLinks {
     children: Vec<(Child, Outbound)>,
     send: Sender<Tagged>,
-    lines: Receiver<Tagged>,
 }
 
 impl RoleLinks {
-    fn new() -> Self {
-        let (send, lines) = channel();
+    fn new(role_id: &str, shared: Sender<RoleEvent>) -> Self {
+        let (send, lines) = channel::<Tagged>();
+        let role = role_id.to_owned();
+        let _forwarder = thread::spawn(move || {
+            while let Ok((generation, event)) = lines.recv() {
+                if shared.send((role.clone(), generation, event)).is_err() {
+                    return;
+                }
+            }
+        });
         Self {
             children: Vec::new(),
             send,
-            lines,
         }
     }
 
@@ -266,23 +292,6 @@ impl RoleLinks {
         self.children.push((child, Outbound::Pipe(stdin)));
         Ok(())
     }
-
-    /// The next line from any generation; `Closed` only when the current one closes.
-    fn recv(&self, timeout: Duration) -> Inbound {
-        let current = self.children.len().saturating_sub(1);
-        let deadline = Instant::now().checked_add(timeout);
-        loop {
-            let left = deadline.map_or(timeout, |d| d.saturating_duration_since(Instant::now()));
-            match self.lines.recv_timeout(left) {
-                Ok((_, Event::Line(text))) => return Inbound::Line(text.trim_end().to_owned()),
-                Ok((n, Event::Closed)) if n == current => return Inbound::Closed,
-                Ok((n, Event::Ended(reason))) if n == current => return Inbound::Ended(reason),
-                Ok((_, Event::Closed | Event::Ended(_))) => {}
-                Err(RecvTimeoutError::Timeout) => return Inbound::TimedOut,
-                Err(RecvTimeoutError::Disconnected) => return Inbound::Closed,
-            }
-        }
-    }
 }
 
 /// A live mesh of worker processes.
@@ -292,6 +301,8 @@ pub struct ExecMesh {
     registry: Registry,
     links: BTreeMap<String, RoleLinks>,
     quic: Option<QuicServer>,
+    shared: Sender<RoleEvent>,
+    events: Receiver<RoleEvent>,
 }
 
 impl std::fmt::Debug for ExecMesh {
@@ -321,12 +332,15 @@ impl ExecMesh {
             .as_deref()
             .map(QuicServer::new)
             .transpose()?;
+        let (shared, events) = channel();
         Ok(Self {
             config,
             key,
             registry,
             links: BTreeMap::new(),
             quic,
+            shared,
+            events,
         })
     }
 }
@@ -347,7 +361,7 @@ impl Mesh for ExecMesh {
         let links = self
             .links
             .entry(role_id.to_owned())
-            .or_insert_with(RoleLinks::new);
+            .or_insert_with(|| RoleLinks::new(role_id, self.shared.clone()));
         if self.config.a2a {
             return links.spawn_a2a(command);
         }
@@ -380,10 +394,38 @@ impl Mesh for ExecMesh {
         Ok(line)
     }
 
-    fn recv(&mut self, role_id: &str, timeout: Duration) -> Inbound {
-        self.links
-            .get(role_id)
-            .map_or(Inbound::Closed, |l| l.recv(timeout))
+    fn recv_any(&mut self, waits: &[Wait<'_>]) -> Result<(String, Inbound)> {
+        let first = waits
+            .iter()
+            .min_by_key(|w| w.until)
+            .ok_or_else(|| Error::new("mesh_idle", "nothing to wait for"))?;
+        loop {
+            let left = first.until.saturating_duration_since(Instant::now());
+            let (role, generation, event) = match self.events.recv_timeout(left) {
+                Ok(tagged) => tagged,
+                Err(RecvTimeoutError::Timeout) => {
+                    return Ok((first.role_id.to_owned(), first.expiry.clone()));
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Ok((first.role_id.to_owned(), Inbound::Closed));
+                }
+            };
+            if !waits.iter().any(|w| w.role_id == role) {
+                continue;
+            }
+            let current = self
+                .links
+                .get(&role)
+                .map_or(0, |l| l.children.len().saturating_sub(1));
+            match event {
+                Event::Line(text) => return Ok((role, Inbound::Line(text.trim_end().to_owned()))),
+                Event::Closed if generation == current => return Ok((role, Inbound::Closed)),
+                Event::Ended(reason) if generation == current => {
+                    return Ok((role, Inbound::Ended(reason)));
+                }
+                Event::Closed | Event::Ended(_) => {}
+            }
+        }
     }
 
     fn artifact(&mut self, digest: &str) -> Option<Vec<u8>> {
@@ -409,7 +451,7 @@ impl Drop for ExecMesh {
 pub struct ReplayMesh {
     registry: Registry,
     sent: BTreeMap<String, VecDeque<String>>,
-    received: BTreeMap<String, VecDeque<Inbound>>,
+    received: VecDeque<(String, Inbound)>,
     artifacts: BTreeMap<String, Vec<u8>>,
 }
 
@@ -434,11 +476,10 @@ impl ReplayMesh {
             }
             queue.push_back(line);
         } else {
-            let queue = self.received.entry(role_id.to_owned()).or_default();
-            if queue.len() >= MAX_QUEUED {
+            if self.received.len() >= MAX_INBOUND {
                 return fail("journal_invalid", "too many inbound messages");
             }
-            queue.push_back(message);
+            self.received.push_back((role_id.to_owned(), message));
         }
         Ok(())
     }
@@ -479,11 +520,14 @@ impl Mesh for ReplayMesh {
         }
     }
 
-    fn recv(&mut self, role_id: &str, _timeout: Duration) -> Inbound {
-        self.received
-            .get_mut(role_id)
-            .and_then(VecDeque::pop_front)
-            .unwrap_or(Inbound::Closed)
+    /// The next journaled event. It must belong to a role being waited on, or the
+    /// replayed coordinator has diverged from the recorded one.
+    fn recv_any(&mut self, waits: &[Wait<'_>]) -> Result<(String, Inbound)> {
+        match self.received.pop_front() {
+            Some((role, event)) if waits.iter().any(|w| w.role_id == role) => Ok((role, event)),
+            Some((role, _)) => fail("replay_mismatch", format!("event for {role} not awaited")),
+            None => fail("replay_mismatch", "journal ends before the run"),
+        }
     }
 
     fn artifact(&mut self, digest: &str) -> Option<Vec<u8>> {
