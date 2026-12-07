@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -25,6 +26,7 @@ use serde_json::Value;
 
 use crate::envelope::{self, Envelope, Registry};
 use crate::error::{Error, Result, fail};
+use crate::lease::Holder;
 use crate::state::read_bounded;
 
 /// Longest message line read from a worker.
@@ -76,6 +78,10 @@ pub trait Mesh {
     /// or the expiry of the earliest wait. Messages from other roles are dropped unread.
     /// A replay returns the journaled events in order and never looks at a clock.
     fn recv_any(&mut self, waits: &[Wait<'_>]) -> Result<(String, Inbound)>;
+    /// How long a renewal for `role_id` may extend its lease: `ttl_ms`, capped by what is
+    /// left of this coordinator's own lease when it holds one (SMEV-036). A replay takes
+    /// the value from the journaled acknowledgement.
+    fn lease_grant(&mut self, role_id: &str, ttl_ms: u64) -> Result<u64>;
     /// An artifact's bytes from the content-addressed store, by `sha256:` digest.
     fn artifact(&mut self, digest: &str) -> Option<Vec<u8>>;
 }
@@ -303,6 +309,8 @@ pub struct ExecMesh {
     quic: Option<QuicServer>,
     shared: Sender<RoleEvent>,
     events: Receiver<RoleEvent>,
+    /// The lease this coordinator itself holds, when it runs a specialist mesh.
+    outer: Option<Arc<Holder>>,
 }
 
 impl std::fmt::Debug for ExecMesh {
@@ -341,7 +349,25 @@ impl ExecMesh {
             quic,
             shared,
             events,
+            outer: None,
         })
+    }
+}
+
+impl ExecMesh {
+    /// Run this mesh inside a lease held from a parent coordinator: no renewal granted
+    /// here outlives it.
+    pub fn within(&mut self, outer: Arc<Holder>) {
+        self.outer = Some(outer);
+    }
+
+    /// Rewrite every worker command, replacing `from` with `to` in each argument.
+    pub fn substitute(&mut self, from: &str, to: &str) {
+        for command in self.config.workers.values_mut() {
+            for arg in command.iter_mut() {
+                *arg = arg.replace(from, to);
+            }
+        }
     }
 }
 
@@ -426,6 +452,22 @@ impl Mesh for ExecMesh {
                 Event::Closed | Event::Ended(_) => {}
             }
         }
+    }
+
+    #[cfg(not(feature = "mutant-lease-cap-ignored"))]
+    fn lease_grant(&mut self, _role_id: &str, ttl_ms: u64) -> Result<u64> {
+        let left = self.outer.as_ref().map_or(ttl_ms, |o| {
+            u64::try_from(o.remaining().as_millis()).unwrap_or(u64::MAX)
+        });
+        Ok(ttl_ms.min(left))
+    }
+
+    /// Planted defect: a specialist grants its workers the full TTL whatever is left of
+    /// its own lease (SMEV-036).
+    #[cfg(feature = "mutant-lease-cap-ignored")]
+    fn lease_grant(&mut self, _role_id: &str, ttl_ms: u64) -> Result<u64> {
+        let _ = &self.outer;
+        Ok(ttl_ms)
     }
 
     fn artifact(&mut self, digest: &str) -> Option<Vec<u8>> {
@@ -528,6 +570,20 @@ impl Mesh for ReplayMesh {
             Some((role, _)) => fail("replay_mismatch", format!("event for {role} not awaited")),
             None => fail("replay_mismatch", "journal ends before the run"),
         }
+    }
+
+    /// The grant the journaled acknowledgement carried: the next message to the role.
+    fn lease_grant(&mut self, role_id: &str, _ttl_ms: u64) -> Result<u64> {
+        let line = self
+            .sent
+            .get(role_id)
+            .and_then(VecDeque::front)
+            .ok_or_else(|| Error::new("replay_mismatch", format!("no message for {role_id}")))?;
+        serde_json::from_str::<Wire>(line)
+            .ok()
+            .and_then(|w| serde_json::from_str::<Value>(&w.payload).ok())
+            .and_then(|p| p.get("grant_ms").and_then(Value::as_u64))
+            .ok_or_else(|| Error::new("replay_mismatch", "acknowledgement without a grant"))
     }
 
     fn artifact(&mut self, digest: &str) -> Option<Vec<u8>> {

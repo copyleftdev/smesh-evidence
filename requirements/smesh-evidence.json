@@ -243,5 +243,12 @@
   "requirement": "A grant held as a lease is used only while the lease is alive by the holder's own clock: the holder dispatches nothing once its lease has run out, and its lease never outlives the coordinator's, so the coordinator reassigns a task only after its previous holder has stopped dispatching, and two generations of one task never fetch at the same time. Every renewal and expiry is journaled, and replay takes them from the journal.",
   "mutation": "lease_unenforced",
   "gate": "S5"
+ },
+ {
+  "id": "SMEV-036",
+  "rfc": "RFC-0006",
+  "requirement": "A specialist mesh spends only within the one grant its parent gave it: its own run is budgeted at that grant less the delegation the assignment itself is, its spend, sub-grants included, is committed at the parent within the grant, a failure inside it is reported under its signature without touching the parent's other assignments, and no lease it grants its own workers outlives what is left of its own lease, so when the parent's lease expires the whole specialist mesh has stopped dispatching before the parent hands the task on.",
+  "mutation": "lease_cap_ignored",
+  "gate": "S3"
  }
 ]

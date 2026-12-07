@@ -41,14 +41,16 @@ pub const MAX_TICKETS: u64 = 1_000_000;
 /// Bound on delegated grants per run: the run-request schema's delegation maximum.
 pub const MAX_GRANTS: u64 = 1_000;
 
-/// Capacity delegated to one mesh assignment: HTTP attempts, body bytes and one delegation
-/// (RFC-0006). The worker's own ledger is capped at the grant; the root commits what the
-/// worker reports spending, never more than the grant.
+/// Capacity delegated to one mesh assignment: HTTP attempts, body bytes and delegations,
+/// at least one, the assignment itself (RFC-0006). A specialist mesh spends the rest on
+/// its own sub-grants (SMEV-036). The holder's own ledger is capped at the grant; the root
+/// commits what the holder reports spending, never more than the grant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Grant {
     pub id: u64,
     pub attempts: u64,
     pub bytes: u64,
+    pub delegations: u64,
 }
 
 /// Where one grant stands.
@@ -91,10 +93,14 @@ impl Ledger {
         }
     }
 
-    /// Reserve a grant of `attempts` and `bytes` plus one delegation, all or nothing.
-    pub fn reserve_grant(&mut self, attempts: u64, bytes: u64) -> Result<Grant> {
+    /// Reserve a grant of `attempts`, `bytes` and `delegations` (at least one: the
+    /// assignment itself), all or nothing.
+    pub fn reserve_grant(&mut self, attempts: u64, bytes: u64, delegations: u64) -> Result<Grant> {
         let a = self.available;
-        if a.http_attempts < attempts || a.body_bytes < bytes || a.delegations < 1 {
+        if delegations < 1 {
+            return fail("grant_invalid", "a grant carries at least one delegation");
+        }
+        if a.http_attempts < attempts || a.body_bytes < bytes || a.delegations < delegations {
             return fail("budget_exhausted", "grant exceeds available capacity");
         }
         let count = u64::try_from(self.grants.len()).unwrap_or(u64::MAX);
@@ -105,34 +111,49 @@ impl Ledger {
             id: add(count, 1)?,
             attempts,
             bytes,
+            delegations,
         };
         self.available.http_attempts = sub(a.http_attempts, attempts)?;
         self.available.body_bytes = sub(a.body_bytes, bytes)?;
-        self.available.delegations = sub(a.delegations, 1)?;
+        self.available.delegations = sub(a.delegations, delegations)?;
         self.reserved.http_attempts = add(self.reserved.http_attempts, attempts)?;
         self.reserved.body_bytes = add(self.reserved.body_bytes, bytes)?;
-        self.reserved.delegations = add(self.reserved.delegations, 1)?;
+        self.reserved.delegations = add(self.reserved.delegations, delegations)?;
         let _ = self.grants.insert(grant.id, (grant, GrantStatus::Reserved));
         self.check()?;
         Ok(grant)
     }
 
     /// Commit a verified result's spend (at most the grant) and return the unused rest.
-    pub fn settle_grant(&mut self, id: u64, used_attempts: u64, read_bytes: u64) -> Result<()> {
+    /// `sub_grants` is the delegations the holder spent on its own grants; the assignment
+    /// itself is one more.
+    pub fn settle_grant(
+        &mut self,
+        id: u64,
+        used_attempts: u64,
+        read_bytes: u64,
+        sub_grants: u64,
+    ) -> Result<()> {
         let grant = self.outstanding_grant(id)?;
-        if used_attempts > grant.attempts || read_bytes > grant.bytes {
+        let delegations = add(sub_grants, 1)?;
+        if used_attempts > grant.attempts
+            || read_bytes > grant.bytes
+            || delegations > grant.delegations
+        {
             return fail("grant_overspent", format!("grant {id}"));
         }
         self.reserved.http_attempts = sub(self.reserved.http_attempts, grant.attempts)?;
         self.reserved.body_bytes = sub(self.reserved.body_bytes, grant.bytes)?;
-        self.reserved.delegations = sub(self.reserved.delegations, 1)?;
+        self.reserved.delegations = sub(self.reserved.delegations, grant.delegations)?;
         self.committed.http_attempts = add(self.committed.http_attempts, used_attempts)?;
         self.committed.body_bytes = add(self.committed.body_bytes, read_bytes)?;
-        self.committed.delegations = add(self.committed.delegations, 1)?;
+        self.committed.delegations = add(self.committed.delegations, delegations)?;
         let spare_attempts = sub(grant.attempts, used_attempts)?;
         let spare_bytes = sub(grant.bytes, read_bytes)?;
+        let spare_delegations = sub(grant.delegations, delegations)?;
         self.available.http_attempts = add(self.available.http_attempts, spare_attempts)?;
         self.available.body_bytes = add(self.available.body_bytes, spare_bytes)?;
+        self.available.delegations = add(self.available.delegations, spare_delegations)?;
         let _ = self.grants.insert(id, (grant, GrantStatus::Settled));
         self.check()
     }
@@ -393,23 +414,28 @@ mod tests {
             delegations: 2,
             ..cap(4, 100)
         });
-        let live = ledger.reserve_grant(2, 50).unwrap_or(Grant {
+        let none = Grant {
             id: 0,
             attempts: 0,
             bytes: 0,
-        });
-        let archive = ledger.reserve_grant(2, 50).unwrap_or(Grant {
-            id: 0,
-            attempts: 0,
-            bytes: 0,
-        });
-        assert!(ledger.reserve_grant(0, 0).is_err(), "no delegation left");
+            delegations: 0,
+        };
+        let live = ledger.reserve_grant(2, 50, 1).unwrap_or(none);
+        let archive = ledger.reserve_grant(2, 50, 1).unwrap_or(none);
+        assert!(ledger.reserve_grant(0, 0, 1).is_err(), "no delegation left");
         assert!(
-            ledger.settle_grant(live.id, 3, 10).is_err(),
+            ledger.settle_grant(live.id, 3, 10, 0).is_err(),
             "overspend refused"
         );
-        assert!(ledger.settle_grant(live.id, 2, 10).is_ok());
-        assert!(ledger.settle_grant(live.id, 2, 10).is_err(), "closed grant");
+        assert!(
+            ledger.settle_grant(live.id, 2, 10, 1).is_err(),
+            "sub-grants beyond the grant refused"
+        );
+        assert!(ledger.settle_grant(live.id, 2, 10, 0).is_ok());
+        assert!(
+            ledger.settle_grant(live.id, 2, 10, 0).is_err(),
+            "closed grant"
+        );
         assert!(ledger.lose_grant(archive.id).is_ok());
         assert_eq!(
             ledger.committed(),

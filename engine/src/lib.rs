@@ -27,6 +27,7 @@ pub mod report;
 pub mod request;
 pub mod resume;
 pub mod router;
+pub mod specialist;
 pub mod state;
 pub mod url;
 pub mod worker;
