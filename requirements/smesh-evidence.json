@@ -229,5 +229,12 @@
   "requirement": "The journal is written ahead: an event, and any artifact it cites, is on stable storage before the kernel performs the effect that follows it, so a crash leaves every line before the crash point and nothing after it but at most one torn line, which resume discards.",
   "mutation": "journal_write_behind",
   "gate": "S5"
+ },
+ {
+  "id": "SMEV-034",
+  "rfc": "RFC-0002",
+  "requirement": "With `robots: ignore` in the policy, the operator's explicit choice, the engine requests no robots.txt and applies no robots rule, and the run report carries `\"robots\": \"ignored\"`; a fail-closed report never carries it.",
+  "mutation": "robots_ignore_unreported",
+  "gate": "S3"
  }
 ]

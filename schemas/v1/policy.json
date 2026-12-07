@@ -39,7 +39,10 @@
       "maximum": 1000000000
     },
     "robots": {
-      "const": "fail_closed"
+      "enum": [
+        "fail_closed",
+        "ignore"
+      ]
     },
     "extractor": {
       "const": "markdown-links-v1"
