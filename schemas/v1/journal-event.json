@@ -54,7 +54,9 @@
         "envelope_rejected",
         "address_refused",
         "circuit_denied",
-        "archive_indexed"
+        "archive_indexed",
+        "lease_renewed",
+        "lease_acknowledged"
       ]
     },
     "task_id": {

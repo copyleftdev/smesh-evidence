@@ -13,6 +13,9 @@
 use std::fs;
 use std::io::{BufRead as _, Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
 use serde_json::Value;
@@ -21,8 +24,9 @@ use crate::adapter::ExecFetcher;
 use crate::coordinator::{self, FIRST_EPOCH, Offer, Outcome, RemoteFacet};
 use crate::envelope::{self, Registry, ReplayStore};
 use crate::error::{Error, Result, fail};
+use crate::lease::{Holder, Leased};
 use crate::mesh::{MAX_LINE_BYTES, Wire, signing_key};
-use crate::policy::{Policy, Role};
+use crate::policy::{LeasePolicy, Policy, Role};
 use crate::request::{Budget, RunRequest};
 use crate::state::{execute, read_bounded};
 
@@ -71,7 +75,7 @@ pub fn command(args: &[String]) -> Result<String> {
         .ok_or_else(|| Error::new("usage", format!("no role {role_id}")))?;
     let seed = String::from_utf8(read_bounded(Path::new(&flag(args, "--seed-file")?))?)
         .map_err(|_| Error::new("key_invalid", "seed file is not UTF-8"))?;
-    let worker = Worker {
+    let worker = Arc::new(Worker {
         key: signing_key(&seed)?,
         registry: Registry::from_json(&read_bounded(Path::new(&flag(args, "--registry")?))?)?,
         store: PathBuf::from(flag(args, "--artifact-store")?),
@@ -79,24 +83,63 @@ pub fn command(args: &[String]) -> Result<String> {
         run,
         policy,
         role,
-    };
+    });
     let exec_at = args
         .iter()
         .position(|a| a == "--exec")
         .ok_or_else(|| Error::new("usage", USAGE))?;
     let fetcher_command = args.get(exec_at.saturating_add(1)..).unwrap_or_default();
     let (offer, epoch) = worker.await_offer()?;
-    worker.send(
-        "accept",
-        &offer.task_id,
-        epoch,
-        &serde_json::json!({ "task_id": offer.task_id }).to_string(),
-    )?;
-    let outcome = worker.work(&offer, fetcher_command)?;
+    let accept = serde_json::json!({ "task_id": offer.task_id }).to_string();
+    let lease = worker.policy.mesh.as_ref().and_then(|m| m.lease);
+    let outcome = match lease {
+        None => {
+            worker.send("accept", &offer.task_id, epoch, &accept, None)?;
+            worker.work(&offer, fetcher_command, None)?
+        }
+        Some(lease) => {
+            let holder = Holder::new(Duration::from_millis(lease.ttl_ms));
+            holder.sending(0);
+            worker.send("accept", &offer.task_id, epoch, &accept, None)?;
+            leased(&worker, &offer, epoch, lease, &holder, fetcher_command)?
+        }
+    };
     let payload =
         serde_json::to_string(&outcome).map_err(|e| Error::new("result_invalid", e.to_string()))?;
-    worker.send("result", &offer.task_id, epoch, &payload)?;
+    worker.send("result", &offer.task_id, epoch, &payload, None)?;
     Ok(String::new())
+}
+
+/// Hold the grant as a lease: read acknowledgements, renew every `renew_ms`, and work
+/// only once the first renewal (the accept) has been acknowledged. Dispatch stops when
+/// the lease runs out by the holder's own clock.
+fn leased(
+    worker: &Arc<Worker>,
+    offer: &Offer,
+    epoch: u64,
+    lease: LeasePolicy,
+    holder: &Arc<Holder>,
+    fetcher_command: &[String],
+) -> Result<Outcome> {
+    let reader = (
+        Arc::clone(worker),
+        Arc::clone(holder),
+        offer.task_id.clone(),
+    );
+    let _reader = thread::spawn(move || reader.0.read_acks(&reader.2, epoch, &reader.1));
+    if !holder.await_first(Duration::from_millis(lease.ttl_ms)) {
+        return fail("lease_unconfirmed", "the accept was never acknowledged");
+    }
+    let beat = (
+        Arc::clone(worker),
+        Arc::clone(holder),
+        offer.task_id.clone(),
+    );
+    let every = Duration::from_millis(lease.renew_ms);
+    let _heartbeat = thread::spawn(move || beat.0.heartbeat(&beat.2, epoch, every, &beat.1));
+    let outcome = worker.work(offer, fetcher_command, Some(Arc::clone(holder)));
+    holder.stop();
+    outcome
 }
 
 impl Worker {
@@ -158,10 +201,69 @@ impl Worker {
         Ok(())
     }
 
-    fn send(&self, kind: &str, task_id: &str, epoch: u64, payload: &str) -> Result<()> {
+    /// Read the coordinator's lease acknowledgements for this task until stdin closes.
+    fn read_acks(&self, task_id: &str, epoch: u64, holder: &Holder) {
+        let Ok(now) = now(&self.run) else {
+            return;
+        };
+        let expect = coordinator::expect(&self.run, &self.role.role_id, now, epoch);
+        let mut replay = ReplayStore::default();
+        let stdin = std::io::stdin();
+        let mut input = stdin.lock();
+        for _ in 0..coordinator::MAX_RENEWALS.saturating_mul(2) {
+            let mut line = String::new();
+            let read = (&mut input).take(MAX_LINE_BYTES).read_line(&mut line);
+            if !matches!(read, Ok(n) if n > 0) {
+                return;
+            }
+            let admitted =
+                coordinator::admit(line.trim_end(), &self.registry, &expect, &mut replay);
+            let Ok((env, payload)) = admitted else {
+                continue;
+            };
+            if env.issuer_id != self.coordinator_id || env.kind != "progress" {
+                continue;
+            }
+            if let Some(seq) = acknowledged_seq(&payload, task_id) {
+                holder.acknowledged(seq);
+            }
+        }
+    }
+
+    /// Ask for renewal every `every` until the work is done.
+    fn heartbeat(&self, task_id: &str, epoch: u64, every: Duration, holder: &Holder) {
+        for seq in 1..=u64::from(coordinator::MAX_RENEWALS) {
+            thread::sleep(every);
+            if holder.stopped() {
+                return;
+            }
+            let payload =
+                serde_json::json!({ "lease": "renew", "seq": seq, "task_id": task_id }).to_string();
+            holder.sending(seq);
+            if self
+                .send("progress", task_id, epoch, &payload, Some(seq))
+                .is_err()
+            {
+                return;
+            }
+        }
+    }
+
+    fn send(
+        &self,
+        kind: &str,
+        task_id: &str,
+        epoch: u64,
+        payload: &str,
+        seq: Option<u64>,
+    ) -> Result<()> {
         // Unique per process as well as per epoch: a replacement generation never reuses
         // its predecessor's message IDs, so only the fence can stop a stale message.
-        let id = format!("{kind}-{task_id}-{epoch}-p{}", std::process::id());
+        let pid = std::process::id();
+        let id = match seq {
+            Some(n) => format!("{kind}-{task_id}-{epoch}-{n}-p{pid}"),
+            None => format!("{kind}-{task_id}-{epoch}-p{pid}"),
+        };
         let ids = [
             id.as_str(),
             task_id,
@@ -183,7 +285,12 @@ impl Worker {
     }
 
     /// The bounded sub-run: assigned facets only, the grant as its cap, its own seeds.
-    fn work(&self, offer: &Offer, fetcher_command: &[String]) -> Result<Outcome> {
+    fn work(
+        &self,
+        offer: &Offer,
+        fetcher_command: &[String],
+        holder: Option<Arc<Holder>>,
+    ) -> Result<Outcome> {
         let mut run = self.run.clone();
         run.facets.retain(|f| offer.facets.contains(&f.facet_id));
         run.delegation_depth = 0;
@@ -201,7 +308,10 @@ impl Worker {
             return fail("usage", USAGE);
         };
         let fetcher = ExecFetcher::spawn(program, program_args)?;
-        let (sealed, artifacts) = execute(&run, &policy, fetcher, None, None)?;
+        let (sealed, artifacts) = match holder {
+            Some(holder) => execute(&run, &policy, Leased::new(fetcher, holder), None, None)?,
+            None => execute(&run, &policy, fetcher, None, None)?,
+        };
         fs::create_dir_all(&self.store).or_else(|e| fail("store_write_failed", e.to_string()))?;
         for (hex, body) in &artifacts {
             let path = self.store.join(hex);
@@ -211,6 +321,15 @@ impl Worker {
         }
         outcome(&offer.task_id, &sealed.report, &sealed.evidence)
     }
+}
+
+/// The sequence number a coordinator acknowledgement for `task_id` carries.
+fn acknowledged_seq(payload: &str, task_id: &str) -> Option<u64> {
+    let body: Value = serde_json::from_str(payload).ok()?;
+    let fits = body.get("lease").and_then(Value::as_str) == Some("renewed")
+        && body.get("task_id").and_then(Value::as_str) == Some(task_id);
+    fits.then(|| body.get("seq").and_then(Value::as_u64))
+        .flatten()
 }
 
 fn now(run: &RunRequest) -> Result<i64> {

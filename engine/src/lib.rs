@@ -17,6 +17,7 @@ pub mod envelope_cli;
 pub mod error;
 pub mod explore;
 pub mod journal;
+pub mod lease;
 pub mod ledger;
 pub mod live;
 pub mod mesh;

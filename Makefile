@@ -25,4 +25,5 @@ check:
 	$(PYTHON) tools/fault_check.py
 	$(PYTHON) tools/archive_check.py
 	$(PYTHON) tools/resume_check.py
+	$(PYTHON) tools/lease_check.py
 	$(PYTHON) -m unittest discover -s tools -p 'test_*.py'
