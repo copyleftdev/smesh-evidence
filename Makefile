@@ -27,4 +27,5 @@ check:
 	$(PYTHON) tools/resume_check.py
 	$(PYTHON) tools/lease_check.py
 	$(PYTHON) tools/specialist_check.py
+	$(PYTHON) tools/mesh_resume_check.py
 	$(PYTHON) -m unittest discover -s tools -p 'test_*.py'

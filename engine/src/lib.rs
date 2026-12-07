@@ -21,6 +21,7 @@ pub mod lease;
 pub mod ledger;
 pub mod live;
 pub mod mesh;
+pub mod mesh_resume;
 pub mod policy;
 pub mod quic;
 pub mod report;

@@ -10,16 +10,19 @@
 //!   smesh-evidence a2a-bridge [--protocol-version V] -- WORKER... (see a2a.rs)
 //!   smesh-evidence resume --state-dir DIR [--router 'PROGRAM ARGS']
 //!       (--exec PROGRAM [ARGS...] | --live [--hosts HOSTS.json] [--ca CA.pem])
+//!   smesh-evidence resume --state-dir DIR --mesh MESH.json
 //!   smesh-evidence replay --state-dir DIR
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use smesh_evidence::adapter::{ExecFetcher, Fetcher};
+use smesh_evidence::coordinator::replay_mesh;
 use smesh_evidence::envelope_cli;
 use smesh_evidence::error::{Error, Result, fail};
 use smesh_evidence::live::{LiveFetcher, Resolver};
 use smesh_evidence::mesh::ExecMesh;
+use smesh_evidence::mesh_resume::ResumeMesh;
 use smesh_evidence::policy::Policy;
 use smesh_evidence::request::RunRequest;
 use smesh_evidence::resume::{ResumeFetcher, ResumeProvider};
@@ -32,7 +35,7 @@ use smesh_evidence::{a2a, quic, specialist, worker};
 const USAGE: &str = "usage: smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR \
                      [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...] | run ... --live [--hosts F] [--ca F] | \
                      run ... --mesh MESH.json | \
-                     worker ... | specialist ... | resume --state-dir DIR [--router ..] --exec ..|--live .. | \
+                     worker ... | specialist ... | resume --state-dir DIR [--router ..] --exec ..|--live ..|--mesh M | \
                      replay --state-dir DIR | envelope sign|verify ...";
 
 fn flag(args: &[String], name: &str) -> Result<String> {
@@ -130,11 +133,10 @@ fn resume(args: &[String]) -> Result<String> {
     let (run_bytes, policy_bytes, prefix) = reopen(&state)?;
     let request = RunRequest::from_json(&run_bytes)?;
     let policy = Policy::load(&policy_bytes, &request)?;
-    if policy.mesh.is_some() {
-        return fail(
-            "resume_unsupported",
-            "a mesh coordinator does not resume yet",
-        );
+    if let Some(mesh) = &policy.mesh {
+        let ttl = mesh.lease.map_or(0, |l| l.ttl_ms);
+        let live = ExecMesh::load(&PathBuf::from(flag(args, "--mesh")?))?;
+        return resume_mesh(&state, &request, &policy, live, (prefix, ttl));
     }
     let start = Start {
         request: &request,
@@ -142,6 +144,29 @@ fn resume(args: &[String]) -> Result<String> {
         state: &state,
     };
     drive(args, &start, || Ok(()), prefix)
+}
+
+/// Continue a crashed mesh run: its journal first, then live workers (SMEV-037).
+fn resume_mesh(
+    state: &std::path::Path,
+    request: &RunRequest,
+    policy: &Policy,
+    mut live: ExecMesh,
+    (prefix, ttl_ms): (Vec<String>, u64),
+) -> Result<String> {
+    let (sealed, _) = if prefix.is_empty() {
+        let durable = Durable { dir: state, prefix };
+        execute_mesh(request, policy, &mut live, Some(durable))?
+    } else {
+        let artifacts = load_artifacts(&state.join("artifacts"))?;
+        let journaled = replay_mesh(&prefix.join("\n"), artifacts)?;
+        let ttl = std::time::Duration::from_millis(ttl_ms);
+        let mut mesh = ResumeMesh::new(journaled, live, ttl);
+        let durable = Durable { dir: state, prefix };
+        execute_mesh(request, policy, &mut mesh, Some(durable))?
+    };
+    finish(state, &sealed)?;
+    Ok(sealed.report)
 }
 
 /// A run's validated inputs and state directory.

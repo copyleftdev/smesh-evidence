@@ -477,6 +477,14 @@ fn step<M: Mesh>(
         Inbound::Closed => return closed(engine, &task, "worker_lost", Some("closed")),
         Inbound::TimedOut => return closed(engine, &task, "worker_timeout", Some("timed_out")),
         Inbound::LeaseExpired => return lease_expired(engine, &task),
+        Inbound::Interrupted => {
+            return closed(
+                engine,
+                &task,
+                "coordinator_interrupted",
+                Some("interrupted"),
+            );
+        }
         Inbound::Ended(reason) => {
             ended(engine, &task, reason)?;
             return Ok(Step::Closed);
@@ -916,6 +924,7 @@ pub fn replay_mesh(journal: &str, artifacts: BTreeMap<String, Vec<u8>>) -> Resul
             (None, Some(link)) if link == "closed" => Inbound::Closed,
             (None, Some(link)) if link == "timed_out" => Inbound::TimedOut,
             (None, Some(link)) if link == "lease_expired" => Inbound::LeaseExpired,
+            (None, Some(link)) if link == "interrupted" => Inbound::Interrupted,
             (None, Some(link)) if link == "ended" => {
                 let reason = detail
                     .get("reason")

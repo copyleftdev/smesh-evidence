@@ -62,6 +62,7 @@ mutant-robots-any-4xx-allows = []
 mutant-robots-ignore-unreported = []
 mutant-lease-unenforced = []
 mutant-lease-cap-ignored = []
+mutant-resume-reassigns-at-once = []
 mutant-index-interval-ignored = []
 mutant-snapshot-trust-unscoped = []
 

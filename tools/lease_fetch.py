@@ -7,7 +7,8 @@ each request before forwarding it, so a worker is still mid-crawl when its lease
     python3 tools/lease_fetch.py --stamps FILE [--delay-ms N] [--slow-once DIR] -- ADAPTER...
 
 With `--slow-once DIR`, only the first proxy to claim DIR is delayed: the first worker
-generation is slow and its replacement is not.
+generation is slow and its replacement is not. When `SMESH_WITNESS_TAG` is set (it is
+inherited from the coordinator), each stamp also carries it.
 """
 import argparse
 import json
@@ -44,7 +45,10 @@ def main():
     with args.stamps.open("a") as stamps:
         for line in sys.stdin:
             url = json.loads(line)["url"]
-            stamps.write(json.dumps([worker, time.monotonic(), url]) + "\n")
+            stamp = [worker, time.monotonic(), url]
+            if os.environ.get("SMESH_WITNESS_TAG"):  # which coordinator started the worker
+                stamp.append(os.environ["SMESH_WITNESS_TAG"])
+            stamps.write(json.dumps(stamp) + "\n")
             stamps.flush()
             time.sleep(delay)
             child.stdin.write(line)
