@@ -27,12 +27,12 @@ use smesh_evidence::router::{ExecProvider, RouteProvider};
 use smesh_evidence::state::{
     Durable, execute, execute_mesh, finish, load_artifacts, prepare, read_bounded, reopen, replay,
 };
-use smesh_evidence::{a2a, quic, worker};
+use smesh_evidence::{a2a, quic, specialist, worker};
 
 const USAGE: &str = "usage: smesh-evidence run RUN.json --policy POLICY.json --state-dir DIR \
                      [--router 'PROGRAM ARGS'] --exec PROGRAM [ARGS...] | run ... --live [--hosts F] [--ca F] | \
                      run ... --mesh MESH.json | \
-                     worker ... | resume --state-dir DIR [--router ..] --exec ..|--live .. | \
+                     worker ... | specialist ... | resume --state-dir DIR [--router ..] --exec ..|--live .. | \
                      replay --state-dir DIR | envelope sign|verify ...";
 
 fn flag(args: &[String], name: &str) -> Result<String> {
@@ -241,6 +241,7 @@ fn main() -> ExitCode {
         Some("resume") => resume(args.get(1..).unwrap_or_default()),
         Some("replay") => flag(&args, "--state-dir").and_then(|d| replay(&PathBuf::from(d))),
         Some("worker") => worker::command(args.get(1..).unwrap_or_default()),
+        Some("specialist") => specialist::command(args.get(1..).unwrap_or_default()),
         Some("quic-bridge") => quic::bridge(args.get(1..).unwrap_or_default()),
         Some("a2a-bridge") => a2a::bridge(args.get(1..).unwrap_or_default()),
         Some("envelope") => envelope_cli::command(args.get(1..).unwrap_or_default()),

@@ -50,6 +50,14 @@ pub struct Offer {
     pub facets: Vec<String>,
     pub http_attempts: u64,
     pub body_bytes: u64,
+    /// Delegations in the grant, the assignment itself included. A specialist mesh may
+    /// spend all but one on its own sub-grants (SMEV-036).
+    #[serde(default = "one")]
+    pub delegations: u64,
+}
+
+fn one() -> u64 {
+    1
 }
 
 /// A worker's own verdict on one assigned facet.
@@ -68,6 +76,10 @@ pub struct Outcome {
     pub task_id: String,
     pub spent_attempts: u64,
     pub spent_bytes: u64,
+    /// Delegations the holder spent on its own sub-grants (a specialist mesh). The
+    /// assignment itself is not counted here.
+    #[serde(default)]
+    pub spent_delegations: u64,
     pub evidence: Vec<Value>,
     pub facets: Vec<RemoteFacet>,
 }
@@ -307,10 +319,11 @@ fn reassign<M: Mesh>(
     task: &Task,
     mesh: &mut M,
 ) -> Result<Option<Task>> {
-    let Ok(grant) = engine
-        .ledger
-        .reserve_grant(task.grant.attempts, task.grant.bytes)
-    else {
+    let Ok(grant) = engine.ledger.reserve_grant(
+        task.grant.attempts,
+        task.grant.bytes,
+        task.grant.delegations,
+    ) else {
         return Ok(None);
     };
     let next = Task {
@@ -321,7 +334,7 @@ fn reassign<M: Mesh>(
     let detail = json!({ "grant_id": grant.id, "role_id": next.role.role_id,
                          "task_id": next.id, "facets": next.facets,
                          "http_attempts": grant.attempts, "body_bytes": grant.bytes,
-                         "fence_epoch": next.epoch });
+                         "delegations": grant.delegations, "fence_epoch": next.epoch });
     let _ = engine
         .journal
         .append("budget_reserved", engine.now, None, &detail)?;
@@ -362,9 +375,10 @@ fn assign(engine: &mut Engine<'_, NoFetch>, policy: &MeshPolicy) -> Result<Vec<T
     let available = engine.ledger.available();
     let attempts = available.http_attempts.checked_div(share).unwrap_or(0);
     let bytes = available.body_bytes.checked_div(share).unwrap_or(0);
+    let delegations = available.delegations.checked_div(share).unwrap_or(0);
     let mut tasks = Vec::new();
     for (role, facets) in plan {
-        let Ok(grant) = engine.ledger.reserve_grant(attempts, bytes) else {
+        let Ok(grant) = engine.ledger.reserve_grant(attempts, bytes, delegations) else {
             for facet in facets {
                 let _ = engine.lost.insert(facet, "budget_exhausted");
             }
@@ -373,7 +387,7 @@ fn assign(engine: &mut Engine<'_, NoFetch>, policy: &MeshPolicy) -> Result<Vec<T
         let task_id = format!("t-{}", role.role_id);
         let detail = json!({ "grant_id": grant.id, "role_id": role.role_id, "task_id": task_id,
                              "facets": facets, "http_attempts": attempts, "body_bytes": bytes,
-                             "fence_epoch": FIRST_EPOCH });
+                             "delegations": delegations, "fence_epoch": FIRST_EPOCH });
         let _ = engine
             .journal
             .append("budget_reserved", engine.now, None, &detail)?;
@@ -427,6 +441,7 @@ fn offer<M: Mesh>(
         facets: task.facets.clone(),
         http_attempts: task.grant.attempts,
         body_bytes: task.grant.bytes,
+        delegations: task.grant.delegations,
     };
     let payload =
         serde_json::to_string(&body).map_err(|e| Error::new("offer_invalid", e.to_string()))?;
@@ -553,9 +568,10 @@ fn renewal_seq(payload: &str, task_id: &str) -> Option<u64> {
         .flatten()
 }
 
-/// Extend the lease from now, the moment the request arrived, and acknowledge `seq`. The
-/// holder extends from when it sent `seq`, which is earlier, so its lease never outlives
-/// this one.
+/// Extend the lease from now, the moment the request arrived, and acknowledge `seq` with
+/// the time granted: the TTL, or less when this coordinator itself holds a lease that ends
+/// sooner (a specialist mesh, SMEV-036). The holder extends from when it sent `seq`, which
+/// is earlier, so its lease never outlives this one, nor this one's own.
 fn renew<M: Mesh>(
     engine: &mut Engine<'_, NoFetch>,
     policy: &MeshPolicy,
@@ -571,13 +587,16 @@ fn renew<M: Mesh>(
         return closed(engine, &open.task, "renewal_limit", None);
     }
     let now = Instant::now();
+    let granted = mesh.lease_grant(&open.task.role.role_id, lease.ttl_ms)?;
     open.until = now
-        .checked_add(Duration::from_millis(lease.ttl_ms))
+        .checked_add(Duration::from_millis(granted))
         .unwrap_or(now);
     open.expiry = Inbound::LeaseExpired;
     open.last_seq = Some(seq);
     let task = &open.task;
-    let payload = json!({ "lease": "renewed", "seq": seq, "task_id": task.id }).to_string();
+    let payload =
+        json!({ "lease": "renewed", "seq": seq, "task_id": task.id, "grant_ms": granted })
+            .to_string();
     let id = format!("renewed-{}-{}-{seq}", task.id, task.epoch);
     let role = task.role.role_id.as_str();
     let ids = [
@@ -609,7 +628,7 @@ fn ended(engine: &mut Engine<'_, NoFetch>, task: &Task, reason: &'static str) ->
     if reason != "a2a_completed_unverified" {
         return lose(engine, task, reason, Some("ended"));
     }
-    engine.ledger.settle_grant(task.grant.id, 0, 0)?;
+    engine.ledger.settle_grant(task.grant.id, 0, 0, 0)?;
     let detail = json!({ "role_id": task.role.role_id, "task_id": task.id, "reason": reason,
                          "grant": "settled", "link": "ended" });
     let _ = engine
@@ -664,10 +683,14 @@ fn settle<M: Mesh>(
         Ok(o) if o.task_id == task.id && o.evidence.len() <= MAX_RESULT_EVIDENCE => o,
         _ => return lose(engine, task, "result_invalid", None),
     };
-    let spent = (outcome.spent_attempts, outcome.spent_bytes);
+    let spent = (
+        outcome.spent_attempts,
+        outcome.spent_bytes,
+        outcome.spent_delegations,
+    );
     if engine
         .ledger
-        .settle_grant(task.grant.id, spent.0, spent.1)
+        .settle_grant(task.grant.id, spent.0, spent.1, spent.2)
         .is_err()
     {
         return lose(engine, task, "grant_overspent", None);

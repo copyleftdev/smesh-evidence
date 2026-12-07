@@ -46,8 +46,10 @@ fn flag(args: &[String], name: &str) -> Result<String> {
         .ok_or_else(|| Error::new("usage", USAGE))
 }
 
-struct Worker {
-    run: RunRequest,
+pub(crate) struct Worker {
+    pub(crate) run: RunRequest,
+    /// The parent's run request exactly as received, for a specialist's own sub-run.
+    pub(crate) run_bytes: Vec<u8>,
     policy: Policy,
     role: Role,
     coordinator_id: String,
@@ -56,7 +58,29 @@ struct Worker {
     store: PathBuf,
 }
 
+/// What a holder does with its grant.
+pub(crate) enum Job {
+    /// Crawl from the role's seeds through this exec adapter command.
+    Fetch(Vec<String>),
+    /// Run a separately admitted specialist mesh inside the grant (SMEV-036).
+    Mesh(crate::specialist::MeshJob),
+}
+
 pub fn command(args: &[String]) -> Result<String> {
+    let exec_at = args
+        .iter()
+        .position(|a| a == "--exec")
+        .ok_or_else(|| Error::new("usage", USAGE))?;
+    let fetcher_command = args.get(exec_at.saturating_add(1)..).unwrap_or_default();
+    serve(
+        args.get(..exec_at).unwrap_or_default(),
+        &Job::Fetch(fetcher_command.to_vec()),
+    )
+}
+
+/// Hold one assignment from offer to signed result: the part a worker and a specialist
+/// share.
+pub(crate) fn serve(args: &[String], job: &Job) -> Result<String> {
     let run_bytes = read_bounded(Path::new(
         args.first().ok_or_else(|| Error::new("usage", USAGE))?,
     ))?;
@@ -81,27 +105,23 @@ pub fn command(args: &[String]) -> Result<String> {
         store: PathBuf::from(flag(args, "--artifact-store")?),
         coordinator_id: mesh.coordinator_id,
         run,
+        run_bytes,
         policy,
         role,
     });
-    let exec_at = args
-        .iter()
-        .position(|a| a == "--exec")
-        .ok_or_else(|| Error::new("usage", USAGE))?;
-    let fetcher_command = args.get(exec_at.saturating_add(1)..).unwrap_or_default();
     let (offer, epoch) = worker.await_offer()?;
     let accept = serde_json::json!({ "task_id": offer.task_id }).to_string();
     let lease = worker.policy.mesh.as_ref().and_then(|m| m.lease);
     let outcome = match lease {
         None => {
             worker.send("accept", &offer.task_id, epoch, &accept, None)?;
-            worker.work(&offer, fetcher_command, None)?
+            worker.work(&offer, epoch, job, None)?
         }
         Some(lease) => {
             let holder = Holder::new(Duration::from_millis(lease.ttl_ms));
             holder.sending(0);
             worker.send("accept", &offer.task_id, epoch, &accept, None)?;
-            leased(&worker, &offer, epoch, lease, &holder, fetcher_command)?
+            leased(&worker, &offer, epoch, lease, &holder, job)?
         }
     };
     let payload =
@@ -119,7 +139,7 @@ fn leased(
     epoch: u64,
     lease: LeasePolicy,
     holder: &Arc<Holder>,
-    fetcher_command: &[String],
+    job: &Job,
 ) -> Result<Outcome> {
     let reader = (
         Arc::clone(worker),
@@ -137,7 +157,7 @@ fn leased(
     );
     let every = Duration::from_millis(lease.renew_ms);
     let _heartbeat = thread::spawn(move || beat.0.heartbeat(&beat.2, epoch, every, &beat.1));
-    let outcome = worker.work(offer, fetcher_command, Some(Arc::clone(holder)));
+    let outcome = worker.work(offer, epoch, job, Some(Arc::clone(holder)));
     holder.stop();
     outcome
 }
@@ -224,8 +244,8 @@ impl Worker {
             if env.issuer_id != self.coordinator_id || env.kind != "progress" {
                 continue;
             }
-            if let Some(seq) = acknowledged_seq(&payload, task_id) {
-                holder.acknowledged(seq);
+            if let Some((seq, grant_ms)) = acknowledged(&payload, task_id) {
+                holder.acknowledged(seq, grant_ms);
             }
         }
     }
@@ -288,6 +308,34 @@ impl Worker {
     fn work(
         &self,
         offer: &Offer,
+        epoch: u64,
+        job: &Job,
+        holder: Option<Arc<Holder>>,
+    ) -> Result<Outcome> {
+        match job {
+            Job::Fetch(command) => self.fetch(offer, command, holder),
+            Job::Mesh(mesh) => crate::specialist::work(self, offer, epoch, mesh, holder),
+        }
+    }
+
+    /// Write every artifact of a sub-run to the parent's content-addressed store.
+    pub(crate) fn keep(
+        &self,
+        artifacts: &std::collections::BTreeMap<String, Vec<u8>>,
+    ) -> Result<()> {
+        fs::create_dir_all(&self.store).or_else(|e| fail("store_write_failed", e.to_string()))?;
+        for (hex, body) in artifacts {
+            let path = self.store.join(hex);
+            if !path.exists() {
+                fs::write(&path, body).or_else(|e| fail("store_write_failed", e.to_string()))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn fetch(
+        &self,
+        offer: &Offer,
         fetcher_command: &[String],
         holder: Option<Arc<Holder>>,
     ) -> Result<Outcome> {
@@ -312,24 +360,19 @@ impl Worker {
             Some(holder) => execute(&run, &policy, Leased::new(fetcher, holder), None, None)?,
             None => execute(&run, &policy, fetcher, None, None)?,
         };
-        fs::create_dir_all(&self.store).or_else(|e| fail("store_write_failed", e.to_string()))?;
-        for (hex, body) in &artifacts {
-            let path = self.store.join(hex);
-            if !path.exists() {
-                fs::write(&path, body).or_else(|e| fail("store_write_failed", e.to_string()))?;
-            }
-        }
+        self.keep(&artifacts)?;
         outcome(&offer.task_id, &sealed.report, &sealed.evidence)
     }
 }
 
-/// The sequence number a coordinator acknowledgement for `task_id` carries.
-fn acknowledged_seq(payload: &str, task_id: &str) -> Option<u64> {
+/// The sequence number and grant a coordinator acknowledgement for `task_id` carries.
+fn acknowledged(payload: &str, task_id: &str) -> Option<(u64, u64)> {
     let body: Value = serde_json::from_str(payload).ok()?;
     let fits = body.get("lease").and_then(Value::as_str) == Some("renewed")
         && body.get("task_id").and_then(Value::as_str) == Some(task_id);
-    fits.then(|| body.get("seq").and_then(Value::as_u64))
-        .flatten()
+    let seq = body.get("seq").and_then(Value::as_u64);
+    let grant = body.get("grant_ms").and_then(Value::as_u64);
+    fits.then_some(seq.zip(grant)).flatten()
 }
 
 fn now(run: &RunRequest) -> Result<i64> {
@@ -344,7 +387,11 @@ fn count(report: &Value, part: &str, dim: &str) -> u64 {
 }
 
 /// Spend is committed plus still-reserved capacity: an uncertain attempt counts as spent.
-fn outcome(task_id: &str, report: &str, evidence: &[(String, String)]) -> Result<Outcome> {
+pub(crate) fn outcome(
+    task_id: &str,
+    report: &str,
+    evidence: &[(String, String)],
+) -> Result<Outcome> {
     let report: Value =
         serde_json::from_str(report).map_err(|e| Error::new("report_invalid", e.to_string()))?;
     let spent =
@@ -367,6 +414,7 @@ fn outcome(task_id: &str, report: &str, evidence: &[(String, String)]) -> Result
         task_id: task_id.to_owned(),
         spent_attempts: spent("http_attempts"),
         spent_bytes: spent("body_bytes"),
+        spent_delegations: spent("delegations"),
         evidence,
         facets,
     })

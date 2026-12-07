@@ -52,14 +52,16 @@ impl Holder {
         }
     }
 
-    /// The coordinator acknowledged `seq`: the lease now runs to its send time plus the
-    /// TTL, if that is later than it already ran. Earlier pending requests are dropped.
-    pub fn acknowledged(&self, seq: u64) {
+    /// The coordinator acknowledged `seq`, granting `grant_ms`: the lease now runs to its
+    /// send time plus the grant (never more than the TTL), if that is later than it
+    /// already ran. Earlier pending requests are dropped.
+    pub fn acknowledged(&self, seq: u64, grant_ms: u64) {
         let Ok(mut state) = self.state.lock() else {
             return;
         };
         if let Some(sent) = state.sent.get(&seq).copied() {
-            let until = sent.checked_add(self.ttl).unwrap_or(sent);
+            let grant = self.ttl.min(Duration::from_millis(grant_ms));
+            let until = sent.checked_add(grant).unwrap_or(sent);
             state.expiry = Some(state.expiry.map_or(until, |e| e.max(until)));
             state.sent.retain(|n, _| *n > seq);
             self.changed.notify_all();
@@ -71,6 +73,17 @@ impl Holder {
         self.state
             .lock()
             .map_or(true, |s| s.expiry.is_none_or(|e| Instant::now() >= e))
+    }
+
+    /// What is left of the lease: zero before the first acknowledgement and after expiry.
+    pub fn remaining(&self) -> Duration {
+        self.state
+            .lock()
+            .ok()
+            .and_then(|s| s.expiry)
+            .map_or(Duration::ZERO, |e| {
+                e.saturating_duration_since(Instant::now())
+            })
     }
 
     /// Wait at most `limit` for the first acknowledgement. False if none came.
@@ -157,7 +170,7 @@ mod tests {
         let holder = Holder::new(Duration::from_millis(1));
         holder.sending(0);
         std::thread::sleep(Duration::from_millis(5));
-        holder.acknowledged(0);
+        holder.acknowledged(0, u64::MAX);
         // Sent over a TTL ago: acknowledging it now gives no lease at all.
         assert!(holder.expired());
     }
@@ -165,10 +178,10 @@ mod tests {
     #[test]
     fn only_a_sent_request_can_be_acknowledged() {
         let holder = Holder::new(TTL);
-        holder.acknowledged(7);
+        holder.acknowledged(7, u64::MAX);
         assert!(holder.expired());
         holder.sending(1);
-        holder.acknowledged(1);
+        holder.acknowledged(1, u64::MAX);
         assert!(!holder.expired());
         assert!(holder.await_first(Duration::from_millis(1)));
     }
@@ -178,8 +191,17 @@ mod tests {
         let holder = Holder::new(TTL);
         holder.sending(1);
         holder.sending(2);
-        holder.acknowledged(2);
-        holder.acknowledged(1);
+        holder.acknowledged(2, u64::MAX);
+        holder.acknowledged(1, u64::MAX);
         assert!(!holder.expired());
+    }
+
+    #[test]
+    fn a_grant_shorter_than_the_ttl_caps_the_lease() {
+        let holder = Holder::new(TTL);
+        holder.sending(0);
+        holder.acknowledged(0, 0);
+        assert!(holder.expired());
+        assert_eq!(holder.remaining(), Duration::ZERO);
     }
 }

@@ -226,7 +226,7 @@ fn validate_mesh(mesh: &MeshPolicy, run: &RunRequest) -> Result<()> {
         && mesh.lease.is_none_or(|l| {
             (1..l.ttl_ms).contains(&l.renew_ms) && l.ttl_ms <= MAX_ROUTER_TIMEOUT_MS
         })
-        && run.delegation_depth == 1;
+        && run.delegation_depth >= 1;
     if !sane {
         return fail(
             "policy_invalid",

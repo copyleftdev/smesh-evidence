@@ -11,6 +11,10 @@ use crate::url;
 pub const MAX_FACETS: usize = 32;
 pub const MAX_ORIGINS: usize = 32;
 
+/// Deepest delegation a run may ask for: the root's mesh, then one specialist mesh inside
+/// it (RFC-0006, SMEV-036). A candidate limit ([C]), not tuned.
+pub const MAX_DELEGATION_DEPTH: u32 = 2;
+
 #[derive(Debug, Clone, Copy, Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Budget {
@@ -90,8 +94,11 @@ impl RunRequest {
                 return fail("origin_not_normalized", origin);
             }
         }
-        if self.delegation_depth > 1 {
-            return fail("run_request_invalid", "nested delegation arrives in M3");
+        if self.delegation_depth > MAX_DELEGATION_DEPTH {
+            return fail(
+                "run_request_invalid",
+                "delegation depth beyond the specialist mesh's two hops",
+            );
         }
         if self.budget.delegations > MAX_DELEGATIONS {
             return fail("run_request_invalid", "delegations above the schema bound");
